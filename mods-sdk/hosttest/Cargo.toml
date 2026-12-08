@@ -1,0 +1,14 @@
+[package]
+name = "mc189-mods-hosttest"
+version = "0.1.0"
+edition = "2021"
+publish = false
+
+# 검증 전용 시험 호스트. 본체와 무관.
+[workspace]
+
+[dependencies]
+wasmtime = { version = "42", default-features = false, features = ["cranelift", "runtime", "std"] }
+anyhow = "1"
+# v3 시험의 채널 메시지 흉내 (content::Out 빅엔디안 쓰개). 네이티브로만 쓰고 import 는 안 부른다.
+mc189-mod-sdk = { path = ".." }
