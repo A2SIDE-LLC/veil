@@ -70,6 +70,6 @@ bash ../../tools/mods-check.sh target/wasm32-unknown-unknown/release/keystrokes.
 ---
 
 <p align="center">
-  <sub>개발</sub><br>
+  <sub>Developed by</sub><br>
   <a href="https://a2side.com"><img src="assets/a2side.png" alt="A2SIDE" width="200"></a>
 </p>
