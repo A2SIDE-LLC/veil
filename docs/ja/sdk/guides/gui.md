@@ -4,9 +4,9 @@
 
 | やりたいこと | 方法 | モッドの雛形 |
 |---|---|---|
-| ユーザーが開いて見る**自分の画面**（設定・リスト・パネル） | モッド画面 `ui::open` + `ScreenDraw` | `mc189_mod!` |
-| **ブロックを右クリックすると開く機械ウィンドウ**（スロット・進捗バー） | ブロック定義の `inventory` + `gui` | `mc189_mod_v5!` |
-| サーバーが定義したウィンドウの描画（独自サーバーコンテンツ） | `gesshoku:content` の `WindowKinds` | `mc189_mod!` abi 3 |
+| ユーザーが開いて見る**自分の画面**（設定・一覧・パネル） | モッド画面 `ui::open` ＋ `ScreenDraw` | `veil_mod!` の `main` |
+| **ブロックを右クリックすると開く機械の画面**（スロット・進行バー） | ブロック定義の `inventory` ＋ `gui` | `veil_mod!` の `content`・`container_hook`（版 5） |
+| サーバーが定義した画面を描画する（自分たち専用のサーバーコンテンツ） | `gesshoku:content` の `WindowKinds` | `veil_mod!` の `main`（版 3 以上） |
 
 ## 1. モッド画面
 
@@ -15,16 +15,14 @@
 3. 開いている間は `ScreenDraw`（フレーム毎）・`ScreenMouse`・`ScreenKey` が届きます。Esc はホストが閉じ、`ScreenClose` が届きます。モッド自身が閉じるには `ui::close()`。
 4. 描画は `ScreenDraw` 内で `hud::*` または `ui2::*` で行います。バニラ風のボタン・スライダーが必要なら `ui::button`・`ui::slider`（[settings.md](settings.md)）。
 
-以下の例は J キーで開くパネルです。影と角丸カードは `ui2` のため、`abi = 4` に `groups = ["base", "ui"]` が必要です。
+下の例は J キーで開くパネルです。影と角の丸いカードは `ui2` なので、版 4（`veil_mod!` の既定）に `groups: ["base", "ui"]` が必要です。
 
 <!-- snip:screen_ui2 -->
 ```rust
 #![no_std]
-extern crate alloc;
-
-use alloc::format;
+use mc189_mod_sdk::prelude::*;
 use mc189_mod_sdk::ui2::{self, Radii};
-use mc189_mod_sdk::{hud, keys, mc189_mod, sub, subscribe, ui, Event, Mod};
+use mc189_mod_sdk::ui;
 
 const SCREEN: u32 = 1;
 
@@ -64,8 +62,15 @@ impl Mod for Panel {
     }
 }
 
-mc189_mod!(Panel, abi = 4, id = "panel", name = "パネル", version = "1.0.0",
-           description = "J キーで開く小さなパネル", authors = ["me"], groups = ["base", "ui"]);
+veil_mod! {
+    id: "panel",
+    name: "パネル",
+    version: "1.0.0",
+    description: "J キーで開く小さなパネル",
+    authors: ["me"],
+    main: Panel,
+    groups: ["base", "ui"],
+}
 ```
 
 `ui2::hit` はモッド画面の中でのみ意味を持ちます。角丸のボックス・影・ぼかし・クリップされたスクロールリスト・動くトグルまで見るには、サンプル `ui_showcase` を開いてください（右 Shift キーで開き、ホイールでリストをスクロールします）。
@@ -87,7 +92,7 @@ mc189_mod!(Panel, abi = 4, id = "panel", name = "パネル", version = "1.0.0",
 | `comparator` | コンパレーターの値 |
 | `gui` | 自クライアント向けの外観：`width`·`height`、`background`（PNG 名）、`slots` の座標、`bars`（進行バー）、`texts`（進行値の文字列） |
 
-`container_hook = 関数`（`fn(&container::Hook) -> i32`）が `hooks` のイベントを受け取ります。フック内では `mc189_mod_sdk::container` でスロットを読み書きし（`get`·`set`）、進行値を設定し（`prop`）、かまどのレシピ表・燃料時間を問い合わせます（`smelt`·`fuel`·`max_stack`）。`groups` に `"container"` が含まれている必要があり、ワールド全体の状態を保存するには `"store"` も必要です（[storage.md](storage.md)）。
+`container_hook: 関数`（`fn(&container::Hook) -> i32`）が `hooks` のイベントを受け取ります。フックでは `mc189_mod_sdk::container` でスロットを読み書きし（`get`・`set`）、進行値を決め（`prop`）、かまどの表・燃料時間を問い合わせます（`smelt`・`fuel`・`max_stack`）。`groups` に `"container"` が必要で、ワールド全体の状態を保存するなら `"store"` も必要です（[storage.md](storage.md)）。
 
 <!-- src:mods-examples/moon_furnace/src/lib.rs -->
 ```rust
@@ -114,7 +119,9 @@ mc189_mod_v5!(
 );
 ```
 
-ウィンドウの背景の上に文字や図形をさらに描きたい場合は、`container_draw = 関数`（`fn(&container::Draw)`）を差し込みます。背景とスロットの後、アイテムの前に呼び出され、`hud::*` を使用できます。サンプルがないため、この行はコードで確認できませんでした（未確認）。
+上の抜粋はサンプルそのままなので、旧 `mc189_mod_v5!` の形です。`veil_mod!` では同じことを `content:`・`container_hook: hook,`・`groups: [..]` の欄で書きます。
+
+画面の背景の上に文字や図形を追加で描きたければ、`container_draw: 関数`（`fn(&container::Draw)`）を差し込みます。背景とスロットの後、アイテムの前に呼ばれ、`hud::*` を使えます。サンプルがないので、この行はコードで確認できていません（未確認）。
 
 ## 3. サーバー定義ウィンドウを描いてみる（v3）
 
@@ -123,7 +130,7 @@ mc189_mod_v5!(
 ## よくあるつまずき
 
 - **`ui::open` を呼んだのに開かない**：プレイヤー入力処理の外（`tick`・`hud`）です。キーイベントや `OpenSettings` の中で呼びます。
-- **`ui2` がリンク拒否される**：`abi = 4` と `groups = [..., "ui"]` の両方が必要です。
+- **`ui2` のリンクが拒否される**：版 4 以上と `groups: [..., "ui"]` の両方が必要です（`veil_mod!` は版 4 を自動で選ぶので、`groups` だけ確認します）。
 - **ブロックウィンドウがバニラのチェストに見える**：`gui` は月蝕 Eklise クライアント用です。バニラクライアントではバニラのチェスト画面として見えます。
 - **ウィンドウのスロットをクリックしたのにモッドに伝わらない**：スロットクリックはホストがバニラと同様に処理します。モッドは `CHANGED` フックで結果を確認します。
 

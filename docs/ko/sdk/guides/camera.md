@@ -17,15 +17,13 @@
 
 - 지금 호스트는 `mode::VANILLA`(0) 만 받는다 (소스 `src/mods/host.rs` 의 `camera_set` 확인). `FOLLOW`·`SEAT` 는 -1 을 돌려준다.
 - **매 프레임 다시 불러야 유지된다.** 안 부른 프레임은 정품 카메라다. 그래서 `hud` 가 아니라 `world(partial)` (`sub::WORLD`) 에서 부른다. 호스트가 `mc_world` 직전에 카메라를 지운다.
-- 오프셋은 렌더 행렬에 적용된다. `shake` 는 호스트가 값을 저장만 하고 아직 렌더에 쓰지 않는다 (`docs/mods.md` 의 6.7 기준, 이 문서에서 다시 확인하지 못했다). 화면 흔들림이 필요하면 `fx::camera_shake(strength, ticks)` 를 쓴다 ([effects.md](effects.md)).
+- 오프셋은 렌더 행렬에 적용된다. `shake` 는 호스트가 값을 저장만 하고 아직 렌더에 쓰지 않는다 (`docs/ko/spec/mods-overview.md` 의 6.7 기준, 이 문서에서 다시 확인하지 못했다). 화면 흔들림이 필요하면 `fx::camera_shake(strength, ticks)` 를 쓴다 ([effects.md](effects.md)).
 
 <!-- snip:cam_min -->
 ```rust
 #![no_std]
-extern crate alloc;
-
+use mc189_mod_sdk::prelude::*;
 use mc189_mod_sdk::cam::{self, mode};
-use mc189_mod_sdk::{mc189_mod, sub, subscribe, Mod};
 
 struct Lift;
 
@@ -42,8 +40,14 @@ impl Mod for Lift {
     }
 }
 
-mc189_mod!(Lift, abi = 3, id = "cam_lift", name = "카메라 올리기", version = "1.0.0",
-           description = "그리기 카메라를 살짝 올린다", authors = ["me"]);
+veil_mod! {
+    id: "cam_lift",
+    name: "카메라 올리기",
+    version: "1.0.0",
+    description: "그리기 카메라를 살짝 올린다",
+    authors: ["me"],
+    main: Lift,
+}
 ```
 
 ## 반복 소리

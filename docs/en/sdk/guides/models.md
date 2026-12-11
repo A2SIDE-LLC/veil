@@ -2,7 +2,7 @@
 
 Attach hats, wings, and tails to players, change arm and leg poses, and swap skins and capes. All of this is **render-only**. Hitboxes, collision, physics, and the position and view sent to the server remain exactly as in vanilla, so it cannot grant any advantage or disadvantage in gameplay. Cosmetics visible to others go through the server channel (`gesshoku:cosm`). On its own, a mod only changes things on **my screen**.
 
-Requires `abi = 3` or higher. Every mod in this chapter uses `mc189_mod!(…, abi = 3, …)`.
+This needs version 3 or higher. With only `main` in `veil_mod!`, the macro picks 4 and you can use every feature in this chapter (in the old way, `mc189_mod!(…, abi = 3, …)`).
 
 ## At a Glance
 
@@ -17,20 +17,16 @@ Requires `abi = 3` or higher. Every mod in this chapter uses `mc189_mod!(…, ab
 
 ## Attaching Models
 
-A model is a list of cubes (`ModelFileV1`). Build it in code, or put a `.json` file into `mc189_res!` and load it with `res::model`. For textures, put a PNG into `mc189_res!` and get a handle with `res::image("hat.png")`. Units are **pixels** (1/16 block).
+A model is a list of cubes (`ModelFileV1`). Build it in code, or put a `.json` file in the resource bundle (the `res:` field of `veil_mod!`, `mc189_res!` in the old way) and read it with `res::model`. For textures, put a PNG in `mc189_res!` and get a handle with `res::image("hat.png")`. Units are **pixels** (1/16 block).
 
 Below is a mod that puts a hat on top of the head.
 
 <!-- snip:model_hat -->
 ```rust
 #![no_std]
-extern crate alloc;
-
+use mc189_mod_sdk::prelude::*;
 use mc189_mod_sdk::model::{self, attach, detach, Cube, Model, Place};
 use mc189_mod_sdk::pose::bone;
-use mc189_mod_sdk::{ents, mc189_mod, res, sub, subscribe, Mod};
-
-mc189_mod_sdk::mc189_res!("hat.png" => include_bytes!("hat.png"));
 
 struct Hat {
     model: Option<i32>,
@@ -76,8 +72,15 @@ impl Mod for Hat {
     }
 }
 
-mc189_mod!(Hat, abi = 3, id = "hat", name = "Hat", version = "1.0.0",
-           description = "A hat on the head (visual only)", authors = ["me"]);
+veil_mod! {
+    id: "hat",
+    name: "Hat",
+    version: "1.0.0",
+    description: "A hat on your head (visual only)",
+    authors: ["me"],
+    main: Hat,
+    res: ["hat.png" => include_bytes!("hat.png")],
+}
 ```
 
 - `Place { offset, rot, scale }`: position in pixels, rotation in **degrees**, `scale` is clamped to 0.1..=4. `Place::default()` is in place, no rotation, scale 1.
@@ -128,7 +131,7 @@ If the cape image has a 22:17 ratio, it is treated as an image containing only t
 
 ## Blockbench Animations
 
-The `anim` module builds skeletal animations from `.bbmodel` (or `.glb`) files and Bedrock `.animation.json` clips. Load a model and create an `Actor` attached to the player's vanilla bones, and it moves along with the body. Use `Actor::play(clip, fade seconds, restart)` to switch clips, and `layer` to blend two clips. It is `abi = 4`. Example: `anim_tail` (a tail on the body; idle, wag, run).
+The `anim` module builds skeletal animation from `.bbmodel` (or `.glb`) and Bedrock `.animation.json` clips. Load the model, create an `Actor` and attach it to the player's vanilla bones, and it moves with the body. Switch with `Actor::play(clip, fade seconds, restart)`, and blend two clips with `layer`. It is version 4 (the `veil_mod!` default). Example: `anim_tail` (a tail on the body, idle·wag·run).
 
 <!-- src:mods-examples/anim_tail/src/lib.rs -->
 ```rust
@@ -147,7 +150,7 @@ The `anim` module builds skeletal animations from `.bbmodel` (or `.glb`) files a
 - **`pose::set` returns -1**: You called it outside `Event::Pose` handling, used bones 6..12 on a mob, or exceeded 12 in one event.
 - **Attached model sometimes invisible**: You exceeded 16384 attachment cubes per frame.
 - **Model is flipped or misaligned**: Check the rotation units (attach uses degrees, pose uses radians) and the model's cube pivot. The vanilla head box is at (-4, -8, -4) with size 8×8×8.
-- **`res::image` returns None**: The name doesn't match `mc189_res!` or it's not a PNG. Up to 16 `image_load` images per mod (`docs/mods.md` says 64 for mods using `ui2`, but this was not verified against the source; unconfirmed).
+- **`res::image` returns None**: the name differs from `mc189_res!` or it isn't a PNG. Images from `image_load` are limited to 16 per mod (`docs/en/spec/mods-overview.md` says 64 for mods using `ui2`, but this was not confirmed in the source; unverified).
 - **Skin/cape replacement not visible to others**: Mods only change your own screen. To be visible to others, a server cosmetics channel is required.
 
 See also examples: `top_hat`, `wings`, `emote_wave`, `cape_custom`, `hd_skin`, `smooth_anim`, `anim_tail`.

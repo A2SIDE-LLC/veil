@@ -2,13 +2,24 @@
 
 モッド設定をユーザーが編集できるようにする方法は 3 つあります。どれを使うかは以下の順序で選んでください。
 
-1. **ハブ設定テーブル**（`settings::Table` + `mc189_settings!`）: チェック・スライダー・色選択程度ならこれで十分です。項目を定数として書くと、ゲームの「モッド」設定が画面を自動生成します。コード量がほぼなく、コンパイル時に検査されます。JSON で書く旧方式もそのまま使えます。
+1. **ハブの設定表**（`settings::Table` ＋ `veil_mod!` の `settings:` 欄）：チェック・スライダー・色選び程度ならこれです。項目を定数で書けば、ゲームの「モッド」設定が画面を作ってくれます。コードがほとんどなく、コンパイル時に検査されます。JSON の文字列で書く旧方式もそのまま使えます（下の「旧方式」）。
 2. **自前で描画する設定画面**（`ui::open` + `ScreenDraw`）: ハブのテーブルで実現できない見た目が必要な場合。
-3. いずれも値の読み書きは `config::get`/`config::set` を使います。
+3. 画面に見えない自分の値（最後の位置・回数など）は `config` ヘルパーで読み書きします。
+
+**基本は 1 番の表です。** 表の定数（`SHOW.get()`）で読めば型が合い、既定値が一か所にまとまります。文字列を自分でパースする必要がありません。
 
 ## 値の読み書き：`config`
 
-`config::get("キー")` は `Option<String>` を返し、`config::set("キー", "値")` は保存を行います。値はすべて**文字列**で、1 値あたり最大 1024 バイトです。ファイルはモッドフォルダー内の `<id>.json` で、終了時・モッド無効化時・再読み込み時に保存されます。数値・ブーリアンは直接パースします。
+値は設定ファイル（モッドフォルダーの `<id>.json`）に**文字列**として残ります。形は `{"show":"0","tz":"9"}` のような平らな「キー → 文字列」の表で、一度も変えていない値はファイルにありません（ファイル自体がないこともあります）。ゲームを終了した状態でこのファイルを書き換えておくと、次の起動時にその値で読まれます — ハブを開かずに設定を試すときに使います。1 つの値は 1024 バイトまでで、終了・モッドのオフ・再読み込みのときに保存されます。表の外の値は型付きのヘルパーで読みます — なかったり読めなかったりすれば、渡した既定値になります。
+
+| 読み取り | 書き込み | 受け付ける文字列 |
+|---|---|---|
+| `config::get_bool("キー", 既定)` | `config::set_bool("キー", bool)` | `"1"`·`"true"`·`"on"`·`"yes"` / `"0"`·`"false"`·`"off"`·`"no"` |
+| `config::get_i32("キー", 既定)` · `get_u32` | `config::set_i32("キー", n)` | 整数の文字列 |
+| `config::get_f32("キー", 既定)` | `config::set("キー", &format!("{v}"))` | 実数の文字列（有限の値のみ） |
+| `config::get_color("キー", 既定)` | `config::set("キー", "#rrggbb")` | `"#rrggbb"`·`"rrggbb"`·`"0xrrggbb"` → `0xRRGGBB`、8 桁なら `0xAARRGGBB` |
+| `config::get_or("キー", "既定")` | `config::set("キー", "値")` | 文字列そのまま |
+| `config::get("キー") -> Option<String>` | | 生の文字列（旧方式） |
 
 ## ハブ設定テーブル：`settings::Table`
 
@@ -17,11 +28,7 @@
 <!-- snip:settings_table -->
 ```rust
 #![no_std]
-extern crate alloc;
-
-use alloc::format;
-use mc189_mod_sdk::settings::{Category, Check, Choice, Color, Icon, Slider, Table};
-use mc189_mod_sdk::{client, hud, mc189_mod, mc189_settings, sub, subscribe, Mod};
+use mc189_mod_sdk::prelude::*;
 
 const SHOW: Check = Check::new("show", "FPS 表示", true);
 const COLOR: Color = Color::new("color", "文字色", 0xFFFFFF).tab(1);
@@ -32,7 +39,6 @@ const CORNER: Choice = Choice::new("corner", "位置", &[("tl", "左上"), ("tr"
 const SETTINGS: Table = Table::new(Category::Hud, Icon::Gauge)
     .tabs(&["一般", "外観"])
     .items(&[SHOW.item(), CORNER.item(), COLOR.item(), SHADOW.item(), SIZE.item()]);
-mc189_settings!(SETTINGS);
 
 struct Fps;
 
@@ -54,8 +60,16 @@ impl Mod for Fps {
     }
 }
 
-mc189_mod!(Fps, abi = 4, id = "fps_tbl", name = "FPS 表示設定", version = "1.0.0",
-           description = "settings::Table の例", authors = ["me"], groups = ["base", "ui"]);
+veil_mod! {
+    id: "fps_tbl",
+    name: "FPS 表の設定",
+    version: "1.0.0",
+    description: "settings::Table のサンプル",
+    authors: ["me"],
+    main: Fps,
+    settings: SETTINGS,
+    groups: ["base", "ui"],
+}
 ```
 
 - 項目の定数には `.tab(番号)`（内側のタブ、`Table::tabs` リストの番号）と `.tip("ヘルプ")` を付けられます。定数は `const` なので、`SHOW.item()` も const としてテーブルに入ります。
@@ -83,32 +97,16 @@ mc189_mod!(Fps, abi = 4, id = "fps_tbl", name = "FPS 表示設定", version = "1
 
 ## 以前の方式：JSON の文字列
 
-`mc189_settings!` に JSON をそのまま書くこともできます（以前のモッドはすべてこの形式で、今でも動作します）。リテラルを渡すと JSON として、定数のパスを渡すと上記のテーブルとして受け取られます。タイポはゲームが読み込むときに初めて判明します。
+`settings:` 欄（旧方式は `mc189_settings!`）に JSON の文字列をそのまま書くこともできます（以前のモッドはすべてこの形で、今も使えます）。文字列リテラルを渡すと JSON として、定数のパスを渡すと上の表として受け取ります。タイプミスはゲームが読むときになって初めて分かります。
 
  値の欄に `"#` が含まれる場合（色のデフォルト）、文字列を `r##"…"##` で囲みます。raw 文字列内では引用符を `\"` と書きません。そのまま JSON に入ります。
 
 <!-- snip:settings_cfg -->
 ```rust
 #![no_std]
-extern crate alloc;
-
-use alloc::format;
-use mc189_mod_sdk::{client, config, hud, mc189_mod, mc189_settings, sub, subscribe, Mod};
+use mc189_mod_sdk::prelude::*;
 
 struct Fps;
-
-/// "1" または "true" ならオン。値がなければデフォルト `d`。
-fn on(k: &str, d: bool) -> bool {
-    config::get(k).map(|s| s.trim() == "1" || s.trim() == "true").unwrap_or(d)
-}
-
-/// "#rrggbb" → 0xFFrrggbb
-fn color(k: &str, d: u32) -> u32 {
-    config::get(k)
-        .and_then(|s| u32::from_str_radix(s.trim().trim_start_matches('#'), 16).ok())
-        .map(|c| 0xFF00_0000 | (c & 0xFF_FFFF))
-        .unwrap_or(d)
-}
 
 impl Mod for Fps {
     fn init() -> Self {
@@ -118,20 +116,27 @@ impl Mod for Fps {
 
     // 設定は hud 内で読む。ユーザーが変更すると即時反映される (init で一度だけ読むと次回の実行から反映される)。
     fn hud(&mut self, _partial: f32, _gw: u32, _gh: u32) {
-        if on("show", true) {
-            hud::text(2.0, 2.0, color("color", 0xFFFF_FFFF), on("shadow", true), &format!("FPS: {}", client().fps));
+        // JSON の表はキーを文字列で書くので、読むときも文字列のキー — 型は config ヘルパーが合わせる
+        if config::get_bool("show", true) {
+            let rgb = config::get_color("color", 0xFF_FFFF);
+            hud::text(2.0, 2.0, 0xFF00_0000 | rgb, config::get_bool("shadow", true), &format!("FPS: {}", client().fps));
         }
     }
 }
 
-mc189_settings!(r##"{"category":"hud","icon":"gauge","items":[
+veil_mod! {
+    id: "fps_cfg",
+    name: "FPS 設定",
+    version: "1.0.0",
+    description: "ハブの設定表のサンプル",
+    authors: ["me"],
+    main: Fps,
+    settings: r##"{"category":"hud","icon":"gauge","items":[
 {"key":"show","name":"FPS 表示","type":"check","default":"1"},
 {"key":"color","name":"文字色","type":"color","default":"#ffffff"},
 {"key":"shadow","name":"文字の影","type":"check","default":"1"}
-]}"##);
-
-mc189_mod!(Fps, id = "fps_cfg", name = "FPS 設定", version = "1.0.0",
-           description = "ハブ設定テーブルの例", authors = ["me"]);
+]}"##,
+}
 ```
 
 JSON の欄：
@@ -196,7 +201,7 @@ JSON の欄：
     }
 ```
 
-このモッドは `abi = 2` です（`ui`・`hud::text` は v2）。見た目だけきれいに描きたい場合は `ScreenDraw` の中で `ui2` を使います（[gui.md](gui.md)、サンプル `ui_showcase`）。
+このモッドは版 2 以上です（`ui` は v2、`veil_mod!` の既定は 4）。見た目をきれいに描きたいだけなら、`ScreenDraw` の中で `ui2` を使います（[gui.md](gui.md)、サンプル `ui_showcase`）。
 
 ## よくあるつまずき
 

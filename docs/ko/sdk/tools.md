@@ -14,11 +14,11 @@
 | `mc189 mod dev [폴더] [--to 모드폴더]` | 저장할 때마다 빌드·설치하고 핫리로드를 켠다. Ctrl+C 로 끝낸다 |
 | `mc189 mod check <파일.wasm>` | 검사만: 매니페스트·`mc_abi`·그룹·설정 표·이름 섹션·크기 |
 | `mc189 mod hot [on\|off]` | 모드 폴더의 `.hot` 표시 파일을 켜고 끈다 (인수 없이 부르면 지금 상태) |
-| `mc189 mod abi` | SDK 판 ↔ ABI 판 표 ([abi.md](abi.md)) |
+| `mc189 mod abi` | SDK 판 ↔ Veil 판 표 ([abi.md](abi.md)) |
 | `mc189 mod templates` | 템플릿 목록 |
 
 - `new` 는 이름이 곧 크레이트 이름이고 모드 id 다 (`[a-z0-9_]{1,32}`, 숫자로 시작하지 않는다).
-- SDK 찾는 순서: `--sdk` > 환경변수 `MC189_MOD_SDK` > 지금 폴더·실행 파일 폴더에서 위로 올라가며 `mods-sdk/`(또는 `sdk/`) > 이 게임을 빌드한 저장소의 `mods-sdk`. 못 찾으면 `mc189-mod-sdk = "0.5.0"` 로 적고 경고한다. 아직 crates.io 에 공개돼 있지 않으니 이때는 `--sdk` 로 폴더를 준다.
+- SDK 찾는 순서: `--sdk` > 환경변수 `MC189_MOD_SDK` > 지금 폴더·실행 파일 폴더에서 위로 올라가며 `mods-sdk/`(또는 `sdk/`) > 이 게임을 빌드한 저장소의 `mods-sdk`. 못 찾으면 `mc189-mod-sdk = "0.5.2"` 로 적고 경고한다. 아직 crates.io 에 공개돼 있지 않으니 이때는 `--sdk` 로 폴더를 준다.
 - `install` 은 `.<id>.wasm.part` 에 쓰고 이름을 바꾸는 식이라 게임이 반쯤 쓴 파일을 읽지 않는다.
 - 예전 길 `tools/mods-check.sh`·`tools/mkmod.sh` 도 그대로 있다 (예제 이름으로 `mkmod.sh fps_cps` 를 부르는 쪽).
 
@@ -64,9 +64,9 @@
 - **메시지**: SDK 기본은 고정 글만 담는다 (`panic!("…")`, `unwrap()`). `expect("…")`·`panic!("{x}")` 처럼 값을 끼운 메시지까지 보려면 `Cargo.toml` 에 기능 `panic-message` 를 켠다 (`mc189-mod-sdk = { …, features = ["panic-message"] }`). 템플릿은 켜 둔다. 켜면 모드가 8 KB 안팎 커진다. 꺼도 자리(파일:줄:칸)는 나온다.
 - **함수 이름**은 wasm 의 `name` 섹션에서 온다. `Cargo.toml` 의 `[profile.release]` 에서 `strip = "debuginfo"` 는 이름을 남기고, `strip = "symbols"` 로 바꾸거나 `strip` 줄을 `true` 로 두면 이름이 사라져 「어느 함수에서」 가 나오지 않는다. 크기를 줄이려는 게 아니면 `"debuginfo"` 로 둔다.
 - **패닉이 아닌 트랩**(메모리 범위 밖·시간 한도 등)은 `오류(…)로` 와 함수 이름이 나온다. 소스 줄 번호는 패닉일 때만 나온다.
-- 서버(isrv)에서 도는 모드의 패닉 줄은 모드를 내릴 때 까닭에 붙는다.
+- 서버(Umbra)에서 도는 모드의 패닉 줄은 모드를 내릴 때 까닭에 붙는다.
 - 로그는 `log("…")` 로 남기고 터미널에서 게임을 켰다면 `[mod:<id>]` 로 나온다.
 
 ## 버전
 
-SDK 판과 ABI 판의 관계, 「게임을 업데이트하세요」 알림의 뜻은 [abi.md](abi.md) 의 「SDK 버전과 약속」.
+SDK 판과 Veil 판의 관계, 「게임을 업데이트하세요」 알림의 뜻은 [abi.md](abi.md) 의 「SDK 버전과 약속」.

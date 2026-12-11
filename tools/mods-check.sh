@@ -76,6 +76,21 @@ V3_SIGS = {
     "skin_override": ("II", "I"),
     "entity_model": ("II", "I"),
     "camera_set": ("IFFFF", "I"),
+    "camera_roll": ("FI", "I"),
+    "no_bob": ("I", "I"),
+    "hide_crosshair": ("", "I"),
+    "frame_view": ("II", "I"),
+    "view_add": ("FFF", "I"),  # ---- engcli ----
+    "stop_sprint": ("", "I"),  # ---- engcli ---- (INPUT_FLAGGED)
+    "pos_set": ("DDDI", "I"),  # ---- eng3 ---- (INPUT_FLAGGED, 서버 pos_lease 안에서만)
+    "entity_box": ("III", "I"),
+    "entity_team": ("III", "I"),
+    "pick": ("DDDDDDDII", "I"),
+    "lens": ("FFFFFIFI", "I"),
+    "lens2": ("FFFFFIFIFFF", "I"),
+    "camera_abs": ("DDDFFFI", "I"),
+    "hide_ent": ("I", "I"),
+    "ent_hidden": ("I", "I"),
     "sound_loop": ("IIIFF", "I"),
     "sound_loop_stop": ("I", ""),
     "emote_play": ("I", "I"),
@@ -95,6 +110,19 @@ V3_SDK_DRAFT = {"call_reply": "mod_reply"}
 # v4 (docs/lanes/mods-v4.md): mc 모듈 밖의 import 모듈. mc_abi = 4 모드만 쓸 수 있다.
 # 모듈별 (이름 → 시그니처). src/mods/fx.rs func_wrap 과 대조. v4-anim(mc_anim)·v4-caps(mc_caps) 는 자기 표를 여기에 더한다.
 V4_MODULES = {
+    # ---- animlib ---- 키프레임 클립 (src/mods/animlib.rs, docs/lanes/animlib.md). 보이는 것만 — 모든 mc_abi
+    "mc_anim": {
+        "load": ("IIII", "I"),
+        "load_bytes": ("IIII", "I"),
+        "length": ("II", "F"),
+        "play": ("IIIIIIFFFFF", "F"),
+        "stop": ("IIF", "I"),
+        "time": ("II", "F"),
+        "server": ("II", "F"),
+        "set": ("IIFF", "I"),
+        "set_mask": ("IIII", "I"),
+        "event": ("II", "I"),
+    },
     "mc_fx": {
         "particle": ("IIDDDFFFIF", "I"),
         "particle_ex": ("IIDDDFFFIFI", "I"),
@@ -108,6 +136,7 @@ V4_MODULES = {
         "post_pass": ("III", "I"),
         "post_uniform": ("IIF", "I"),
         "post_enabled": ("", "I"),
+        "thermal_filter": ("IIII", "I"),
         "block_model_override": ("IIIIII", "I"),
         "entity_model_override": ("IIII", "I"),
         "entity_anim_override": ("II", "I"),
@@ -131,7 +160,10 @@ V4_MODULES = {
     "mc_draw3": {
         "mesh_new": ("IIII", "I"), "mesh_free": ("I", "I"), "mesh_info": ("II", "I"),
         "tex_new": ("III", "I"), "tex_pack": ("IIII", "I"), "tex_free": ("I", "I"),
-        "draw": ("IIDDDIII", "I"), "draw_ent": ("IIIIII", "I"), "ent_name": ("III", "I"),
+        "draw": ("IIDDDIII", "I"), "draw_ent": ("IIIIII", "I"), "ent_name": ("III", "I"), "ent_hand": ("III", "I"),
+        "arm": ("IDDDIIII", "I"), "skin_info": ("", "I"), "block": ("IIDDDIFI", "I"), "block_ent": ("IIIIFI", "I"),  # ---- sbwengine 10 ----
+        "item": ("IIDDDII", "I"),  # ---- engcli ----
+        "gui": ("IIFFFFIII", "I"),  # ---- sbwengine 11 ----
         "set_new": ("IIDDDIII", "I"), "set_free": ("I", "I"), "set_visible": ("II", "I"),
         "pack_list": ("II", "I"), "pack_open": ("II", "I"), "pack_close": ("I", "I"),
         "pack_find": ("IIIII", "I"), "pack_read": ("IIIII", "I"), "pack_thumb": ("IIIIIIIIII", "I"),
@@ -152,6 +184,7 @@ V5_MODULES = {
         "recipe": ("II", "I"),
         "entity_def": ("II", "I"),  # ---- mods v5 5단계 ----
         "creative_tab": ("II", "I"),  # ---- ctab ----
+        "item_alias": ("II", "I"),  # ---- itemalias ---- SDK 0.5.2
     },
     # ---- mods v5 5단계 (§14) ---- 몹 모양 (클라 전용, mc_client_init 안) — src/mods/v5.rs 와 대조
     "mc_ent": {
@@ -159,10 +192,16 @@ V5_MODULES = {
     },
     "mc_block": {
         "model": ("IIIIIII", "I"),
+        "res_put": ("IIII", "I"),  # ---- rtmorig ---- src/mods/v5.rs
     },
     # ---- mods v5 4단계 ---- 클라 전용 아이템 그림 (§13, src/mods/v5.rs link_items)
     "mc_item": {
         "model": ("IIII", "I"),
+        "model_meta": ("IIIII", "I"),  # ---- itemvar ---- SDK 0.5.2
+        "model_bytes": ("IIIII", "I"),  # ---- rtmgaps ---- SDK 0.5.2
+        "hand": ("III", "I"),
+        "tooltip_hover": ("II", "I"),
+        "tooltip_image": ("IIIIIIII", "I"),
     },
     # ---- mods v5 4단계 ---- 서버 전용 아이템 (isrv 만, 클라에서 부르면 트랩) — server/isrv/src/v5/srvitem.rs 와 대조
     "mc_srv_item": {
@@ -171,6 +210,8 @@ V5_MODULES = {
         "consume_held": ("II", "I"),
         "give": ("IIII", "I"),
         "num": ("II", "I"),
+        "craft_slot": ("II", "I"),  # ---- eng3 ---- craft 훅 안
+        "craft_nbt": ("III", "I"),  # ---- eng3 ----
     },
     # ---- mods v6 컨테이너 ---- (docs/lanes/mods-v6-container.md §4) 서버 전용 컨테이너·공용 아이템 핸들러 — server/isrv/src/v5/container.rs 와 대조
     "mc_container": {
@@ -186,6 +227,20 @@ V5_MODULES = {
         "smelt": ("III", "I"),
         "fuel": ("II", "I"),
         "max_stack": ("I", "I"),
+        # ---- sbwengine ---- 엔티티 상자 (v5/entinv.rs)
+        "ent_make": ("II", "I"),
+        "ent_open": ("IIIIII", "I"),
+        "ent_size": ("I", "I"),
+        "ent_get": ("III", "I"),
+        "ent_set": ("IIIII", "I"),
+        "ent_viewers": ("I", "I"),
+        "ent_close": ("I", "I"),
+        "ent_close_for": ("II", "I"),
+        "ent_get_item": ("IIII", "I"),  # ---- rtmgaps ---- SDK 0.5.2
+        "ent_set_item": ("IIII", "I"),  # ---- rtmgaps ---- SDK 0.5.2
+        "ent_spill": ("IIII", "I"),
+        "ent_free": ("I", "I"),
+        "ent_open_def": ("IIIIIII", "I"),
     },
     # ---- mods v6 컨테이너 ---- (§5) 키-값 저장소 — 서버는 세계마다, 클라는 이 컴퓨터에서 (src/mods/v5.rs link_store)
     "mc_store": {
@@ -251,6 +306,14 @@ V5_MODULES = {
 # ---- mods v6 서버 ---- 서버 상태·사건·모드 패킷 (isrv 만; mc_net.send 는 클라 쪽 진짜)
 # server/isrv/src/v5/srvdata.rs · srvevent.rs · event.rs 와 대조. I=i32 F=f32 D=f64 J=i64
 V6_MODULES = {
+    # ---- animlib ---- 서버 키프레임 재생 (server/isrv/src/animlib/srv.rs). 클라에서는 트랩
+    "mc_srv_anim": {
+        "play": ("IIIIIIFFFFF", "F"),
+        "stop": ("IIF", "I"),
+        "length": ("II", "F"),
+        "time": ("II", "F"),
+        "set_mask": ("IIII", "I"),
+    },
     "mc_srv_data": {
         "block": ("III", "I"),
         "set_block": ("IIIII", "I"),
@@ -265,9 +328,12 @@ V6_MODULES = {
         "remove": ("I", "I"),
         "teleport": ("IDDDFF", "I"),
         "motion": ("IDDD", "I"),
+        "pos_lease": ("IDDDF", "I"),  # ---- eng3 ----
         "damage": ("IFII", "I"),
         "heal": ("IF", "I"),
         "effect": ("IIIII", "I"),
+        "effect_ticks": ("IIIII", "I"),
+        "effects": ("III", "I"),
         "set_name": ("III", "I"),
         "equip_get": ("IIII", "I"),
         "equip_set": ("IIII", "I"),
@@ -286,6 +352,8 @@ V6_MODULES = {
         "title_times": ("IIII", "I"),
         "score": ("IIIIII", "I"),
         "team": ("IIIII", "I"),
+        "team_get": ("III", "I"),
+        "team_same": ("II", "I"),
         "op_level": ("I", "I"),
         "op_set": ("II", "I"),
         "pdata_get": ("III", "I"),
@@ -321,6 +389,27 @@ V6_MODULES = {
         "send_to": ("III", "I"),
         "send": ("II", "I"),
     },
+    # ---- isplug ---- 서버 플러그인 전용 (server/isrv/src/plugin/host.rs, docs/lanes/isplug.md). 매니페스트에 `plugin` 칸이 있어야 한다
+    "mc_plugin": {
+        "command": ("II", "I"),
+        "has_perm": ("III", "I"),
+        "schedule": ("III", "I"),
+        "cancel_task": ("I", "I"),
+        "data_read": ("IIII", "I"),
+        "data_write": ("IIII", "I"),
+        "data_list": ("IIII", "I"),
+        "data_delete": ("II", "I"),
+        "kick": ("III", "I"),
+        "reply": ("II", "I"),
+        # ---- isplug2 ---- 서비스 (server/isrv/src/plugin/svc.rs)
+        "svc_provide": ("III", "I"),
+        "svc_withdraw": ("II", "I"),
+        "svc_has": ("II", "I"),
+        "svc_call": ("IIIIII", "I"),
+        "svc_reply": ("II", "I"),
+        "svc_request": ("III", "I"),
+        "svc_return": ("II", "I"),
+    },
 }
 ABI_VERSIONS = (1, 2, 3, 4, 5, 7)
 # ---- mods v7 몸 ---- (docs/lanes/mods-v7.md §3·§5) mc_abi = 7 모드만. server/isrv/src/v7/body.rs · src/mods 의 mc_sound 링크와 대조
@@ -331,6 +420,8 @@ V7_MODULES = {
         "mount": ("II", "I"),
         "dismount": ("I", "I"),
         "rider": ("I", "I"),
+        # EK-01 (호스트 e1634677, server/isrv/src/v7/body.rs) — 목록에 빠져 「호스트에 없다」로 잘못 막던 것
+        "vehicle": ("I", "I"),
         "seat": ("IFFFI", "I"),
         "input": ("II", "I"),
         "overlap": ("DDDDDDIII", "I"),
@@ -375,6 +466,9 @@ GROUP_OF = {
     "mc_input": "gameplay", "mc_collide": "gameplay", "mc_http": "net",
     "mc_srv_body": "server", "mc_sound": "fx",
     "mc_srv_pack": "server",
+    "mc_anim": "base", "mc_srv_anim": "server",  # ---- animlib ----
+    # ---- modgroups ---- v6 서버 레인 (server/isrv/src/v6/mod.rs MODULES 와 같이)
+    "mc_srv_data": "server", "mc_srv_event": "server", "mc_net": "server",
 }
 GROUP_NAMES = ("base", "fx", "render", "caps", "content", "server", "ui", "container", "store", "gameplay", "net")
 # `groups` 를 안 적은 v1~v5 모드가 쓸 수 있는 그룹 (server/isrv/src/v6/mod.rs LEGACY)
@@ -391,6 +485,8 @@ REQUIRED_EXPORTS = {"memory": 2, "mc_abi": 0, "mc_alloc": 0, "mc_init": 0}  # �
 ID_RE = re.compile(r"^[a-z0-9_]{1,32}$")
 PATH = sys.argv[1]
 problems = []
+
+FIX = " — veil_mod! 이면 abi 칸을 지우면 매크로가 맞는 판을 고른다 (서버 몸·모드 소리는 abi: 7). 옛 매크로면 mc189_mod!(…, abi = N) / mc189_mod_v5!(abi = 7, …)"
 
 def problem(msg):
     problems.append(msg)
@@ -517,7 +613,7 @@ except (Eof, ValueError, UnicodeDecodeError, IndexError) as e:
 # 커스텀 섹션 mc189-mod
 mods = [c for c in custom if c[0] == "mc189-mod"]
 if not mods:
-    problem("커스텀 섹션 'mc189-mod' 가 없다 (모드 정보 JSON 이 필요하다)")
+    problem("커스텀 섹션 'mc189-mod' 가 없다 (모드 정보 JSON 이 필요하다 — veil_mod! 이 만든다. 매크로를 썼는데도 없으면 Cargo.toml 의 crate-type = [\"cdylib\"] 와 release 빌드인지 본다)")
 else:
     if len(mods) > 1:
         problem("커스텀 섹션 'mc189-mod' 가 여러 개다 (하나만 있어야 한다)")
@@ -542,7 +638,7 @@ if "mc_common_init" in exports:
     REQUIRED_EXPORTS = {k: v for k, v in REQUIRED_EXPORTS.items() if k != "mc_init"}
 for ename, kind in REQUIRED_EXPORTS.items():
     if ename not in exports:
-        problem(f"필수 export '{ename}' 이 없다")
+        problem(f"필수 export '{ename}' 이 없다 (모드 선언 매크로 veil_mod! — 옛 mc189_mod!·mc189_mod_v5! — 를 lib.rs 에 한 번 썼나? 클라 모드는 veil_mod! 에 main: 타입)")
     elif exports[ename][0] != kind:
         want = "메모리" if kind == 2 else "함수"
         problem(f"export '{ename}' 은 {want} 여야 한다")
@@ -593,23 +689,30 @@ if abi is None:
     print(f"ABI 버전: 미확인 (mc_abi 가 상수 하나를 돌려주는 꼴이 아니다) — import 로 보아 v{need} 로 검사")
     abi_eff = need
 elif abi not in ABI_VERSIONS:
-    problem(f"mc_abi() 가 {abi} 를 돌려준다 (게임은 1·2·3·4·5·7 만 받는다)")
+    problem(f"mc_abi() 가 {abi} 를 돌려준다 (게임은 1·2·3·4·5·7 만 받는다){FIX}")
     abi_eff = 4
 else:
     print(f"ABI 버전: {abi}")
     abi_eff = abi
 
 # imports: 모듈은 mc, 이름은 허용 목록 (vN 모드는 v1..vN 목록만)
+# ---- isplug ---- mc_plugin 은 서버 플러그인(매니페스트 `plugin` 칸, plugins/ 폴더)만
+if any(m == "mc_plugin" for m, _, _ in imports):
+    _pi = globals().get("info")
+    if not isinstance(_pi, dict) or not isinstance(_pi.get("plugin"), dict):
+        problem("import 'mc_plugin.*' 는 서버 플러그인만 쓴다 — 매니페스트에 \"plugin\" 칸(SDK mc189_plugin!)이 있어야 한다")
+    else:
+        print("서버 플러그인: plugins/ 에 넣는다 (클라에 안 감)")
 is_v5 = "mc_common_init" in exports or any(m in V5_MODULES for m, _, _ in imports) or any(m in V6_MODULES for m, _, _ in imports)
 is_v5 = is_v5 or any(m in V7_MODULES for m, _, _ in imports)
 if is_v5 and abi is not None and abi not in (5, 7):
-    problem(f"v5 모드(mc_common_init·mc_reg·mc_srv)인데 mc_abi() 가 {abi} 다 (게임이 로드를 거부한다. mc_abi 를 5 로)")
+    problem(f"v5 모드(mc_common_init·mc_reg·mc_srv)인데 mc_abi() 가 {abi} 다 (게임이 로드를 거부한다. mc_abi 를 5 로){FIX}")
 if is_v5:
-    print("v5 모드: mc_common_init" + (" · mc_client_init" if "mc_client_init" in exports else "") + (" · mc_server_init" if "mc_server_init" in exports else "") + (" · mc_server_tick" if "mc_server_tick" in exports else "") + "".join(f" · {e}" for e in ("mc_block_hook", "mc_client_te", "mc_ent_hook", "mc_server_event", "mc_net_recv", "mc_container_hook", "mc_container_draw") if e in exports))
+    print("v5 모드: mc_common_init" + (" · mc_client_init" if "mc_client_init" in exports else "") + (" · mc_server_init" if "mc_server_init" in exports else "") + (" · mc_server_tick" if "mc_server_tick" in exports else "") + "".join(f" · {e}" for e in ("mc_block_hook", "mc_client_te", "mc_ent_hook", "mc_server_event", "mc_net_recv", "mc_container_hook", "mc_container_draw", "mc_plugin_disable", "mc_plugin_service") if e in exports))
 for mod, field, kind in imports:
     if mod in V7_MODULES:
         if abi is not None and abi != 7:
-            problem(f"mc_abi = {abi} 모드가 v7 import '{mod}.{field}' 를 쓴다 (게임이 로드를 거부한다. mc_abi 를 7 로)")
+            problem(f"mc_abi = {abi} 모드가 v7 import '{mod}.{field}' 를 쓴다 (게임이 로드를 거부한다. mc_abi 를 7 로){FIX}")
         want = V7_MODULES[mod].get(field)
         if want is None:
             problem(f"import '{mod}.{field}' 는 호스트에 없다 (docs/lanes/mods-v7.md)")
@@ -643,8 +746,8 @@ for mod, field, kind in imports:
                 problem(f"v5 import '{mod}.{field}' 의 시그니처가 {fmt(got)} 인데 호스트는 {fmt(want)} 다 (I=i32)")
         continue
     if mod in V4_MODULES:
-        if abi_eff < 4:
-            problem(f"v{abi_eff} 모드(mc_abi={abi_eff})가 v4 import 모듈 '{mod}.{field}' 를 쓴다 (게임이 로드를 거부한다. mc_abi 를 4 로)")
+        if abi_eff < 4 and mod != "mc_anim":
+            problem(f"v{abi_eff} 모드(mc_abi={abi_eff})가 v4 import 모듈 '{mod}.{field}' 를 쓴다 (게임이 로드를 거부한다. mc_abi 를 4 로){FIX}")
         want = V4_MODULES[mod].get(field)
         if want is None:
             problem(f"import '{mod}.{field}' 는 호스트에 없다 (docs/lanes/mods-v4-core.md 표)")
@@ -681,7 +784,7 @@ for mod, field, kind in imports:
             problem(f"금지된 import 'mc.{field}' (문서 허용 목록에 없다: docs/mods.md §4.2·§5·§6)")
     elif ver > abi_eff:
         problem(f"v{abi_eff} 모드(mc_abi={abi_eff})가 v{ver} import 'mc.{field}' 를 쓴다 "
-                f"(게임이 로드를 거부한다. mc_abi 를 {ver} 로)")
+                f"(게임이 로드를 거부한다. mc_abi 를 {ver} 로){FIX}")
     if ver == 3 and kind == 0:
         ti = import_sig.get((mod, field))
         got = types[ti] if ti is not None and ti < len(types) else None
@@ -711,9 +814,9 @@ for mod, field, kind in imports:
         continue
     if groups is None:
         if grp not in LEGACY_GROUPS:
-            problem(f"import '{mod}.{field}' 는 v6 그룹 '{grp}' — 매니페스트 'groups' 에 적어야 링크한다 (지금은 안 적음)")
+            problem(f"import '{mod}.{field}' 는 v6 그룹 '{grp}' — 매니페스트 'groups' 에 적어야 링크한다 (지금은 안 적음. veil_mod! 에 groups: [\"base\", \"{grp}\", …] — 쓰는 묶음 전부)")
     elif grp not in groups:
-        problem(f"import '{mod}.{field}' 는 그룹 '{grp}' 인데 'groups' 에 없다 (게임이 링크를 거부한다)")
+        problem(f"import '{mod}.{field}' 는 그룹 '{grp}' 인데 'groups' 에 없다 (게임이 링크를 거부한다. groups 목록에 \"{grp}\" 를 더한다)")
 if isinstance(info, dict) and groups is None and not any(m in GROUP_OF and GROUP_OF[m] not in LEGACY_GROUPS for m, _, _ in imports):
     print("그룹 선언: 없음 (v1~v5 방식 — 1~5단계 그룹을 적은 것으로 본다)")
 

@@ -14,11 +14,11 @@ Create, build, and install mods, and make the game reload every time you save. D
 | `mc189 mod dev [folder] [--to mods-folder]` | Builds and installs on every save, with hot-reload enabled. Ends with Ctrl+C |
 | `mc189 mod check <file.wasm>` | Check only: manifest · `mc_abi` · groups · settings table · name sections · size |
 | `mc189 mod hot [on\|off]` | Toggles the `.hot` marker file in the mods folder (calling with no argument shows the current state) |
-| `mc189 mod abi` | SDK version ↔ ABI version table ([abi.md](abi.md)) |
+| `mc189 mod abi` | SDK version ↔ Veil version table ([abi.md](abi.md)) |
 | `mc189 mod templates` | List of templates |
 
 - With `new`, the name becomes the crate name and the mod id (`[a-z0-9_]{1,32}`, must not start with a digit).
-- SDK lookup order: `--sdk` > the `MC189_MOD_SDK` environment variable > walking up from the current folder and the executable folder for `mods-sdk/` (or `sdk/`) > the `mods-sdk` in the repository this game was built from. If not found, it writes `mc189-mod-sdk = "0.5.0"` and warns. Since it's not published on crates.io yet, pass the folder via `--sdk` in that case.
+- SDK lookup order: `--sdk` > environment variable `MC189_MOD_SDK` > walking up from the current folder and the executable's folder looking for `mods-sdk/` (or `sdk/`) > the `mods-sdk` of the repository this game was built from. If not found, it writes `mc189-mod-sdk = "0.5.2"` and warns. It is not published on crates.io yet, so in that case pass the folder with `--sdk`.
 - `install` writes to `.<id>.wasm.part` and renames, so the game never reads a half-written file.
 - The old paths `tools/mods-check.sh` and `tools/mkmod.sh` still work as before (the latter is called as `mkmod.sh fps_cps` with an example name).
 
@@ -64,9 +64,9 @@ When a mod panics or traps, the game turns that mod off and shows the reason in 
 - **Message**: The SDK default only includes fixed text (`panic!("…")`, `unwrap()`). To see messages with interpolated values like `expect("…")` or `panic!("{x}")`, enable the `panic-message` feature in `Cargo.toml` (`mc189-mod-sdk = { …, features = ["panic-message"] }`). The template keeps it enabled. Enabling it makes the mod about 8 KB larger. Even when disabled, the location (file:line:column) is still shown.
 - **Function names** come from the wasm `name` section. In `Cargo.toml` under `[profile.release]`, `strip = "debuginfo"` keeps the names, while `strip = "symbols"` or setting the `strip` line to `true` removes them, so "which function" will not appear. Unless you are trying to reduce size, keep it as `"debuginfo"`.
 - **Traps that are not panics** (out-of-bounds memory, time limit, etc.) show `오류(…)로` ("due to error (…)") and the function name. Source line numbers only appear for panics.
-- For mods running on the server (isrv), the panic line is attached to the reason when the mod is unloaded.
+- For mods running on the server (Umbra), the panic line is attached to the reason when the mod is unloaded.
 - Log with `log("…")`; if you launched the game from a terminal, it appears as `[mod:<id>]`.
 
 ## Versions
 
-For the relationship between the SDK version and ABI version, and the meaning of the "Update your game" notification, see "SDK Versions and Promises" in [abi.md](abi.md).
+For the relationship between SDK versions and Veil versions, and what the "Please update the game" notice means, see "SDK version and promises" in [abi.md](abi.md).

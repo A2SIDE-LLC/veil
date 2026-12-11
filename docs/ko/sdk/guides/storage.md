@@ -17,7 +17,7 @@
 
 `groups` 에 `"store"` 가 있어야 한다. 키는 바이트열 1..128 바이트, 값은 256 KiB, 합 4 MiB, 키 16384개까지다. 넘는 쓰기는 `Err` 이고 아무것도 안 바뀐다.
 
-- **서버(isrv)에서 부르면 세계마다** 저장된다 (`<세계>/gesshoku-store/<모드id>.kv`, 세계를 저장할 때 같이).
+- **서버(Umbra)에서 부르면 세계마다** 저장된다 (`<세계>/gesshoku-store/<모드id>.kv`, 세계를 저장할 때 같이).
 - **클라에서 부르면 이 컴퓨터에서 모드마다** `<모드 폴더>/<모드id>.kv` 에 저장된다. (소스 주석 기준. 클라 쪽을 이 문서에서 실행해 보지는 않았다. 미확인.)
 - `store::keys(prefix)` 는 접두사로 시작하는 키를 정렬 순서로 준다. 키를 `b"smelted"` 같은 이름으로 두거나 `b"p/<이름>/…"` 처럼 묶는다.
 
@@ -34,10 +34,7 @@
 <!-- snip:store_min -->
 ```rust
 #![no_std]
-
-use mc189_mod_sdk::{mc189_mod_v5, store};
-
-fn common() {}
+use mc189_mod_sdk::prelude::*;
 
 fn tick() {
     let n = store::get(b"ticks")
@@ -48,16 +45,15 @@ fn tick() {
     let _ = store::set(b"ticks", &n.to_le_bytes());
 }
 
-mc189_mod_v5!(
-    id = "tick_count",
-    name = "틱 세기",
-    version = "1.0.0",
-    description = "서버 틱 수를 세계에 저장",
-    authors = ["me"],
-    groups = ["base", "store"],
-    common = common,
-    server_tick = tick,
-);
+veil_mod! {
+    id: "tick_count",
+    name: "틱 세기",
+    version: "1.0.0",
+    description: "서버 틱 수를 세계에 저장",
+    authors: ["me"],
+    groups: ["base", "store"],
+    server_tick: tick,
+}
 ```
 
 (매 틱 디스크에 쓰자는 뜻이 아니라 호출 모양만 보인 것이다. 자주 바뀌는 값은 메모리에 두고 가끔 쓴다.)

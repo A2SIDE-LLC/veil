@@ -7,7 +7,7 @@ How to read:
 - `## module [import module] — description`. If brackets are present, that is the host's wasm import module name; if absent, it is `mc` (default) or a pure helper.
 - `Type.method(…)` is a method, `Type::new(…)` is an associated function. Modules grouped with braces like `fn {a b c}` are less-used modules shown by name only (see the source for signatures).
 - The `(v2)`·`(v3)`·`(v4)`·`(v5)`·`(v6)`·`(v7)` at the start of a description indicate the version that feature was introduced in. For which abi to use, see [abi.md](abi.md).
-- **Sides**: `srv*`·`container`·`store`·`body` are server-only (inside isrv hooks), while `block`·`item`·`ent`·`ui2`·`fx`·`render`·`anim`·`cam`·`model`·`pose`·`sound`·`draw3` are client-only. `reg`·`net`·`res`·`p4` are both.
+- **Side**: `srv*`, `container`, `store` and `body` only inside server (Umbra) hooks; `block`, `item`, `ent`, `ui2`, `fx`, `render`, `anim`, `cam`, `model`, `pose`, `sound` and `draw3` only on the client. `reg`, `net`, `res` and `p4` on both.
 
 **Deliberately excluded from the list** (the `SKIP`·`FORBID` lists in `sdkdoc.rs`): `sys` (host import declarations)·`rt`·`json` (internal helpers), `compat` (SDK↔ABI table, [abi.md](abi.md))·`settings` (typed settings table, [guides/settings.md](guides/settings.md))·`decl` (content table, [guides/blocks.md](guides/blocks.md)), plus those that alter judgments or substitute input. `caps` (capability features: movement multipliers, hitboxes, etc.) and `input` (key·click injection), as well as `ctl::set_hold`·`ctl::action`, cannot be used in public mods and require human review ([faq.md](faq.md)). See the source files `mods-sdk/src/caps.rs`·`input.rs`·`ctl.rs`.
 
@@ -65,6 +65,7 @@ set_physics(eid: i32, flags: i32) -> bool
 mount(rider: i32, vehicle: i32) -> i32 — 0 success / -1 invalid / -2 ridden by someone else
 dismount(rider: i32) -> bool
 rider(vehicle: i32) -> Option<i32>
+vehicle(eid: i32) -> Option<i32> — eid of the vehicle this entity (player, mob, vanilla entity) is riding. None if not riding (EK-01; absent on hosts up to 0.46.17)
 set_seat(vehicle: i32, x: f32, y: f32, z: f32, flags: i32) -> bool — seat position (relative to the vehicle, same meaning as RTM playerPos)
 input(vehicle: i32) -> Option<Input>
 overlap(min: [f64; 3], max: [f64; 3], mask: i32, cap: usize) -> Vec<i32> — entities overlapping the box (up to `cap`)
@@ -82,6 +83,17 @@ mode::VANILLA
 mode::FOLLOW
 mode::SEAT
 camera_set(mode: i32, offset: [f32; 3], shake: f32) -> bool
+mod set — (eng4) camera_set_flags flags: set::CLIP 1 = stop the moved position in front of walls
+camera_set_flags(mode: i32, offset: [f32; 3], shake: f32, flags: i32) -> bool — (eng4) camera_set + flags. CLIP = vanilla third-person wall rays from the eye → moved position (orientCamera, 8 rays ±0.1) — original SBW getMaxZoom (vehicle custom3pDistance). Engine mc.camera_set2
+wheel_take() -> f32 — (eng4) In-game mouse wheel accumulated since last time (lines, up = positive, reset to 0 on read). Only wheel input that would have gone to the hotbar while no screen is open
+wheel_grab() — (eng4) This frame, don't send the in-game wheel to hotbar, spectator or zoom (original MouseScrollingEvent cancel, every frame in world). It's input, so human review
+camera_roll(rad: f32, flags: i32) -> bool — (sbwengine) Tilt this frame's render camera around the view axis (view matrix only, every frame in mc_world, flags 1 = don't tilt the first-person hand)
+no_bob(flags: i32) -> bool — (sbwengine) Turn off this frame's vanilla view bobbing (every frame in mc_world). flags `bob::VIEW`(1) = screen only · `bob::HAND`(2) = first-person hand only · both = original SBW bobView cancel. Hurt tilt, hand lag, sounds and physics stay as they are
+frame() -> Frame — (sbwengine) View of this frame: eye·feet (interpolated f64), yaw·pitch (degrees), fov_options (setting, degrees)·fov_world (this frame's world FOV, degrees)·fov_hand (hand FOV, degrees), partial, valid. Called in mc_world it gives this frame's values (player() is one tick behind)
+lens(&Lens) -> bool — (sbwengine) Scope lens magnification (original ScopeLensShader): magnifies only inside a screen circle (cx·cy 0..1, r = ratio of screen height) by mag, every frame in mc_world, 4 in total. The original approach is ctl::set_zoom(1/√mag) for the world + √mag in the lens. (6th) cx·cy·r = the circle read from (original LensCenter·LensRadius), drawn area = dst_cx·dst_cy·dst_r circle ∩ mask (draw3 flag::LENS_MASK silhouette) ∩ read circle, world_only = magnify the screen before draw3 flag::VIEW and hand drawing (original GeoGunRenderer order, no gun parts inside the lens). Engine mc.lens2
+view_add(dyaw: f32, dpitch: f32, droll: f32) -> bool — (engcli) Add only to this frame's render camera angles (degrees, yaw positive = right · pitch positive = down · roll = camera_roll's direction, every frame in world, sum over mods ±180). The vanilla Forge CameraSetup spot — view bobbing, hurt tilt, first-person −0.1, aiming, look packets and name tag direction stay as they are. For screen shake
+camera_abs(pos: [f64; 3], yaw: f32, pitch: f32, roll: f32, flags: i32) -> bool — (sbwengine) The whole render camera (degrees, every frame in world; aiming and sound unchanged; hides your own body). flags abs::NO_HAND no hand · abs::SHOW_SELF draw body
+hide_ent(eid: i32) -> bool — (sbwengine) Don't draw this frame (body, shadow, name tag, held item), -1 = me · ent_hidden(eid) -> bool
 sound_loop(name: &str, entity: i32, vol: f32, pitch: f32) -> Option<i32>
 sound_loop_stop(h: i32)
 
@@ -117,6 +129,8 @@ transfer(from: (i32, i32, i32), f1: i32, to: (i32, i32, i32), f2: i32, max: u8) 
 smelt(id: i32, damage: i32) -> Option<Stack> — Furnace result (vanilla recipes + mod furnace recipes)
 max_stack(id: i32) -> Option<i32> — Max stack size of an item (None if item doesn't exist)
 fuel(id: i32, damage: i32) -> i32 — Fuel ticks (vanilla getItemBurnTime + mod item fuel)
+mod ent — (sbwengine) Containers attached to entities (stored by the host, key = a stable number of the mod, 9×N ≤54, closes when you move away or the entity disappears). Events are h.entity() = (key, eid)
+ent::open(player, key, bound_eid, slots, title) -> Option<i32> (≤54, vanilla chest window) · ent::open_def(player, key, bound, def_json, title) -> Option<i32> (≤102 = cols×rows, definition screen — block inventory JSON form + gui.player·images) · make · size · get · set · viewers · close · close_for(player, key) (6th: close for that person only — 1/0/-1) · spill(key, x, y, z) · free
 
 ## content — (v3) Content channel message read/write
 fn {veh_key_bind}
@@ -141,8 +155,11 @@ fn {read_veh mod_frame read_mod_frame}
 ## ctl — (v2) controls
 set_zoom(mul: f32) — FOV multiplier (0.1..1.0, zoom only)
 freelook(on: bool) — rotate the camera independently (view sent to the server stays unchanged)
+stop_sprint() — (engcli) Turn off your sprint on the next body physics tick (vanilla EntityPlayerSP.setSprinting(false); in that tick sprint doesn't turn on even with the sprint key, STOP_SPRINTING to the server). Call every tick to keep it off. It touches input, so like set_hold, public mods need human review
 channel_send(name: &str, data: &[u8]) — send a plugin channel message
 sound(name: &str, vol: f32, pitch: f32) — vanilla sound heard only by me
+mod pos_flag — (eng3) set_pos flags: pos_flag::NO_INPUT 1 = that tick ignores movement and jump keys
+set_pos(x: f64, y: f64, z: f64, flags: i32) -> bool — (eng3) At the end of the next body physics tick, put your player at that spot (velocity 0, original SBW DeployedWeaponHandler applyOrbit). Only inside a sphere opened by a server mod with srvdata::allow_client_pos, otherwise false. It touches input, so public mods need human review
 
 ## draw3 [mc_draw3] — (v7) 3D mesh drawing · model packs
 type Mat4 = [f32; 16] — 4×4 matrix (column-major)
@@ -154,6 +171,23 @@ flag::ALPHA_OPAQUE — opaque pixels only (a == 1, single pass for RTM vehicles)
 flag::ALPHA_BLEND_ONLY — blend, pixels with a < 1 only (RTM AlphaBlend pass)
 flag::ALPHA_BLEND — blend everything
 flag::ENT_NEG — draw_ent: uses negated entity yaw·pitch (when a mod sends −angles for vanilla entities, e.g. RTM…
+flag::HAND — (sbwengine) draw_ent: attach to that entity's third-person right hand (the 1.8 LayerHeldItem spot) — for items "drawn by the mod"…
+flag::HAND12 — (sbwengine) Same as HAND but at the 1.12 ItemInHandLayer spot (right before renderItemSide)
+flag::VIEW — (sbwengine 6) First-person view model: if there is a world_only lens, drawn after copying the lens source (otherwise as usual)
+flag::LENS_MASK — (sbwengine 6) Lens silhouette: only into the lens mask, without color (cam::Lens.mask)
+flag::OVER_LENS — (sbwengine 7) Above the lens: after lens compositing and before the HUD, no depth, only inside the window the lens drew (original reticle division)
+flag::HEAT — (sbwengine 11) Hot in thermal view (pass::THERMAL): this draw also goes into the heat-source mask (layers 0·1 — guns, vehicle engines, etc.)
+flag::ADD — (eng3) Additive blending blendFunc(ONE, ONE) (vanilla charged creeper layer, 1.20 energySwirl), writes depth, after opaque. Mesh draws only
+flag::ADD_ALPHA — (eng4) Light-additive blendFuncSeparate(SRC_ALPHA, ONE, ONE, ONE), no depth write (original SBW muzzle flash MUZZLE_FLASH_TYPE, 1.20 lightning), takes precedence over ADD, after opaque. Mesh draws only
+ent_hand(eid: i32, kind: i32) -> Option<Mat4> — (sbwengine) That entity's third-person right-hand matrix from the last frame (based on the entity's interpolated position, kind 0 = HAND · 1 = HAND12 spot)
+mod side — (sbwengine 10) Arm choice for arm: side::RIGHT 0 (renderRightArm) · side::LEFT 1
+arm(side: i32, pos: [f64; 3], mat: &Mat4, rot: Option<[f32; 3]>, argb: u32, flags: i32) -> bool — (sbwengine 10) Put this frame's **first-person arm** (your skin, slim arm, sleeve) at this matrix (mat = where vanilla renderRightArm / 1.20 renderRightHand is called, rot None = vanilla rest pose)
+struct SkinInfo { slim, right_sleeve, left_sleeve, hd } — result of skin_info
+skin_info() -> Option<SkinInfo> — (sbwengine 10) Your skin info (image handle = Tex::MY_SKIN)
+const Tex::MY_SKIN — (sbwengine 10) Your skin texture (the same image as the first-person arm, UV 0..1)
+block(id: i32, meta: i32, pos: [f64; 3], mat: &Mat4, bright: f32, flags: i32) -> bool — (sbwengine 10) One vanilla block model at this matrix (the renderBlockBrightness spot: the engine applies Ry(90) and a 0..1 model, color × bright, negative = vanilla brightness of that cell, flags ENT_YAW·ENT_PITCH·ENT_NEG·FULLBRIGHT, 1024 per frame)
+block_ent(eid: i32, id: i32, meta: i32, mat: &Mat4, bright: f32, flags: i32) -> bool — (sbwengine 10) block at that entity's interpolated position (bright negative = vanilla Entity.getBrightness, at eye-height cell)
+item(id: i32, meta: i32, pos: [f64; 3], mat: &Mat4, flags: i32) -> bool — (engcli) One vanilla item in the world (including flat items — the spot of RenderEntityItem's applyTransform(GROUND) → RenderItem.renderItem; the engine applies GROUND·S(0.5)·T(−0.5)). Bobbing, spinning, the 3D model's S(0.5) and scaling go in mat. Light = that cell, only the FULLBRIGHT flag, 1024 per frame together with block
 struct Vertex { pos: [f32; 3], uv: [f32; 2], normal: [f32; 3] } — vertex: position·UV·normal
 struct Mesh(pub i32) — mesh handle
 struct Tex(pub i32) — texture handle (`Tex::NONE` = white)
@@ -165,6 +199,8 @@ Mesh.free()
 Mesh.info() -> Option<([f32; 6], u32, u32)> — (bounds min·max, vertex count, triangle count)
 Mesh.draw(tex: Tex, pos: [f64; 3], mat: Option<&Mat4>, argb: u32, flags: i32) -> bool — draw this frame (only inside mc_world)
 Mesh.draw_ent(eid: i32, tex: Tex, mat: Option<&Mat4>, argb: u32, flags: i32) -> bool — draws at the entity's interpolated render position (flag::ENT_YAW·ENT_PITC…
+Mesh.gui(tex: Tex, rect: [f32; 4], mat: &Mat4, argb: u32, flags: i32) -> bool — (sbwengine 11) 3D inside mod screen / HUD drawing: at the current spot (above earlier drawing, below later text) with a GUI pixel matrix, clipped outside rect, always full brightness, flags only alpha·CULL·NORMAL_MODEL·NO_SHADE, 64 at a time (original VehicleSkinScreen button preview)
+gui_preview_mat(cx: f32, cy: f32, s: f32) -> Mat4 — (sbwengine 11) Original button preview matrix T(cx,cy,80)·S(s,s,−s)·Rx(195°)·Ry(30°) (cy = button bottom − 20, s = width×0.3/max(box,1))
 Tex::NONE
 Tex::png(bytes: &[u8], smooth: bool) -> Option<Tex> — PNG (up to 4096 per side)
 Tex.free()
@@ -199,6 +235,12 @@ model(entity: &str, model: &str, texture: &str, idle: &str, walk: &str) -> bool
 entities() -> Vec<EntityV2>
 name(id: i32) -> Option<String>
 self_id() -> Option<i32>
+team(id: i32) -> Option<String> — (sbwengine 11) Vanilla team name of that entity (you if it's your id) (team received by S3E, Entity.getTeam — players only; even the vanilla client doesn't know mobs'). None if none
+same_team(a: i32, b: i32) -> bool — (sbwengine 11) Vanilla isOnSameTeam: both have a team and it's the same team (SBW SeekTool.IS_FRIENDLY)
+bbox(id: i32, interp: bool) -> Option<Aabb> — (sbwengine 9) Vanilla getEntityBoundingBox (Aabb { min, max }, w()·h()), interp = this frame's interpolated position. None if missing or yourself
+pick(origin: [f64; 3], dir: [f64; 3], range: f64, flags: i32) -> Pick — (sbwengine 9) Ray → first entity (vanilla getMouseOver entity branch, border 0.1F·large fireball 1.0F, eye inside the box = 0, up to distance 1024). Pick::None·Block{dist,hit,face}·Entity{eid,dist,hit}. face = hit face 0 down·1 up·2 north·3 south·4 west·5 east (vanilla EnumFacing); old hosts (up to 0.46.17) give pick::FACE_UNKNOWN(255) — `p.face()` returns it as an Option (EK-07)
+pick_look(range: f64, flags: i32) -> Pick — (sbwengine 9) pick with this frame's eye and look (cam::frame). Flags pick::BLOCKS·SKIP_VEHICLE·NO_BORDER·INTERP
+look_vec(yaw: f32, pitch: f32) -> [f64; 3] — (sbwengine 9) Vanilla getVectorForRotation
 
 ## ev — ExtendVERSION write helper (docs/en/spec/extendv…
 const MOD_ID: &str = "extendversion" — ExtendVERSION mod id
@@ -252,6 +294,7 @@ Trail.cut() — Cut the tail (start fresh from the next point)
 
 ## hud — HUD 2D drawing (coordinates are in GUI-scaled units)
 text(x: f32, y: f32, argb: u32, shadow: bool, s: &str) -> f32 — Draw text, returns its width
+hide_crosshair() -> bool — (sbwengine 8) Don't draw the vanilla crosshair (+ the 1.12 attack indicator) this frame. Inside world() = same frame, inside hud() = next frame, again every frame (original VehicleCrosshairOverlay)
 rect(x0: f32, y0: f32, x1: f32, y1: f32, argb: u32) — Filled rectangle
 text_width(s: &str) -> f32 — Text width
 item(x: i32, y: i32, it: &crate::ItemV2) — (v2) Draw a vanilla item + count and durability bar (RenderItem.…
@@ -271,6 +314,12 @@ equipment(entity_id: i32) -> [ItemV2; 5]
 
 ## item [mc_item] — (v5 stage 4) Item visuals
 model(name: &str, tex: &str) -> bool
+mod hand_mode — (sbwengine) hand values
+hand_mode::{ENGINE MOD MOD_ARM}
+hand(name: &str, mode: i32) -> bool — (sbwengine) Turn off the engine's hand drawing (first and third person) while this item is held (inside mc_client_init)
+tooltip_hover() -> Option<String> — (sbwengine 11) JSON of the item whose inventory tooltip is showing now (or last frame) {"id","damage","count","tag"(NBT→JSON)}
+tooltip_image(cols, rows, cell, ox, oy, w, h: u32, argb: &[u32]) -> bool — (sbwengine 11) Draw cell-px cells in a w×h area below that item's tooltip text (row order, alpha 0 = empty · original DogTag = 16,16,4,5,5,80,80). One frame late
+tooltip_image_clear() -> bool — (sbwengine 11) Remove it
 
 ## keys — Add keys to the "Mods" category in controls
 struct KeyId(pub u32)
@@ -310,8 +359,9 @@ client() -> ClientV1 — client state (fps, cps, ping …)
 
 ## modapi — (v3) mod-to-mod API
 fn {exported}
-const MAX_DATA: usize = 16 * 1024 · MAX_EXPORTS: usize = 32 · MAX_NAME: usize = 64 · MAX_DEPTH: usize = 4 · MAX_CALLS_PER_PUMP: usize = 16 · OK: u8 = 0 · E_NO_MOD: u8 = 1 · E_NO_FN: u8 = 2 · E_CYCLE: u8 = 3 · E_DEPTH: u8 = 4 · E_BUDGET: u8 = 5 · E_TOO_BIG: u8 = 6 · E_FAILED: u8 = 7
+const MAX_DATA: usize = 16 * 1024 · MAX_EXPORTS: usize = 32 · MAX_NAME: usize = 64 · MAX_DEPTH: usize = 4 · MAX_CALLS_PER_PUMP: usize = 16 · OK: u8 = 0 · E_NO_MOD: u8 = 1 · E_NO_FN: u8 = 2 · E_CYCLE: u8 = 3 · E_DEPTH: u8 = 4 · E_BUDGET: u8 = 5 · E_TOO_BIG: u8 = 6 · E_FAILED: u8 = 7 · E_PERM: u8 = 8
 fn {export reply call}
+macro mc189_public!("name", …) — (bug22, added by hand: sdkdoc doesn't extract macros) Table of public, read-only functions callable without permissions (custom section `mc189-public`). [guides/modapi.md](guides/modapi.md#public-functions-functions-callable-without-permissions)
 
 ## model — (v3) mod models·cosmetic attachments·skins·custom entity models
 struct Cube { from: [f32; 3], size: [f32; 3], uv: [u16; 2], pivot: [f32; 3], rot: [f32; 3], mirror: bool } — one cube
@@ -371,7 +421,7 @@ fn {dispatch}
 ## pose — (v3) bone pose overrides and emotes
 mod bone
 bone::{HEAD BODY RIGHT_ARM LEFT_ARM RIGHT_LEG LEFT_LEG HEAD_OVERLAY BODY_OVERLAY RIGHT_ARM_OVERLAY LEFT_ARM_OVERLAY RIGHT_LEG_OVERLAY LEFT_LEG_OVERLAY CAPE}
-struct Bone { rot: [f32; 3], pos: [f32; 3] }
+struct Bone { rot: [f32; 3], pos: [f32; 3] } — rot overrides, **pos is an offset added to the vanilla pivot (pixels, 0 = unchanged)**
 struct Pose { entity: i32, kind: u16, flags: u16, limb_swing: f32, limb_swing_amount: f32, age: f32, head_yaw: f32, head_pitch: f32, swing: f32 }
 Pose::SIZE
 Pose::FLAG_SNEAK
@@ -380,9 +430,10 @@ Pose::FLAG_ON_GROUND
 Pose::FLAG_SWINGING
 Pose::FLAG_USING
 Pose::FLAG_CAPE
+Pose::FLAG_SLIM — (sbwengine) Player with slim arms (Alex)
 Pose::{from_bytes}
-Pose.{has is_player}
-fn {set emote_play sin cos biped sqrt}
+Pose.{has is_player slim}
+fn {set emote_play sin cos biped biped_pivots sqrt} — biped's pos is 0 (pass it to set as is); absolute pivots come from biped_pivots
 
 ## reg [mc_reg] — (v5) Registration
 entity_def(json: &str) -> Option<u32> — (stage 5) registers one mob from a definition JSON
@@ -395,15 +446,16 @@ creative_tab(json: &str) -> Option<u32> — submits one creative tab (inside `mc
 
 ## render [mc_render] — (v4) Render
 mod pass — effect names (mod imports `post_pass` and shader pack `en…
-pass::{BLOOM VIGNETTE LUT FOG WATER DYN_LIGHT SHADOW}
+pass::{BLOOM VIGNETTE LUT FOG WATER DYN_LIGHT SHADOW THERMAL}
 mod uniform — uniform names (docs/en/spec/mods-v4-render.md…
-uniform::{BLOOM_STRENGTH BLOOM_THRESHOLD BLOOM_KNEE VIGNETTE_STRENGTH VIGNETTE_SOFTNESS LUT_MIX SATURATION CONTRAST BRIGHTNESS FOG_STRENGTH FOG_START FOG_END WATER_STRENGTH WATER_LEVEL WATER_RIPPLE LIGHT_STRENGTH SHADOW_STRENGTH}
+uniform::{BLOOM_STRENGTH BLOOM_THRESHOLD BLOOM_KNEE VIGNETTE_STRENGTH VIGNETTE_SOFTNESS LUT_MIX SATURATION CONTRAST BRIGHTNESS FOG_STRENGTH FOG_START FOG_END WATER_STRENGTH WATER_LEVEL WATER_RIPPLE LIGHT_STRENGTH SHADOW_STRENGTH THERMAL_PIXEL THERMAL_NOISE THERMAL_VIGNETTE}
 mod kind — entity kind numbers
 kind::mob(t: u8) -> i32 — Spawn Mob type (vanilla 1.8: 50 creeper … 120 villager)
 kind::object(t: u8) -> i32 — Spawn Object type (2 item, 10 minecart …)
 kind::{PLAYER}
 set_pass(name: &str, on: bool) -> Result<(), ()> — turn a post-processing effect on/off
 set_uniform(name: &str, v: f32) -> Result<(), ()> — post-processing uniform
+thermal_filter(kinds: &[i32], ids: &[i32]) -> Result<(), ()> — (sbwengine 11) Choose heat sources for thermal view (pass::THERMAL, original ScopeThermalRenderer): both empty = players + mobs, kinds = only those kind numbers, ids = always those entities (64 each). Invisible entities are excluded. uniform THERMAL_PIXEL 1.5·NOISE 0.09·VIGNETTE 0.9
 enabled() -> bool — whether any post-processing effect is on (if multiple mods, whether any of them has one)
 block_model(id: u16, meta: Option<u8>, model_json: &[u8], tex: &str) -> Result<(), ()> — sets the model of a block id:meta as a v3 ModelFileV1 JSON …
 entity_model(kind: i32, model_json: &[u8], image: i32) -> Result<(), ()> — sets an entity kind's model as a v3 ModelFileV1 JSON + `image…
@@ -417,6 +469,7 @@ fn {image model valid_name bundle_len bundle}
 ## sound [mc_sound] — (v7) Mod sounds
 play_at(name: &str, x: f64, y: f64, z: f64, vol: f32, pitch: f32) -> bool — plays once at that position
 play_ui(name: &str, vol: f32, pitch: f32) -> bool — no position (like a UI sound)
+play_tail_at(name, x, y, z, vol, pitch) -> bool · play_tail_ui(name, vol, pitch) -> bool — (sbwengine) Tail sounds (echo, reverb): when the 96 mod sound channels (separate from vanilla's 28) are full they are cut first and don't push out normal sounds. 160 per second shared
 struct Loop(pub i32) — looping sound handle
 loop_on(name: &str, eid: i32, vol: f32, pitch: f32) -> Option<Loop> — loop that follows an entity (stops when it disappears)
 loop_at(name: &str, x: f64, y: f64, z: f64, vol: f32, pitch: f32) -> Option<Loop> — loop fixed to a position
@@ -440,6 +493,7 @@ ev::SCHEDULED_TICK
 ev::ENTITY_INSIDE
 ev::PLACED_BY
 ev::HARVESTED
+ev::CAUGHT_FIRE
 mod face
 face::{DOWN UP NORTH SOUTH WEST EAST}
 face::OFF
@@ -480,12 +534,20 @@ entity_type(eid: i32) -> Option<String>
 entity_nbt(eid: i32) -> Option<Vec<u8>>
 entity_nbt_merge(eid: i32, nbt: &[u8]) -> bool
 summon(kind: &str, x: f64, y: f64, z_: f64, nbt: &[u8]) -> Option<i32>
-kill_silent(eid: i32) -> bool
+kill_silent(eid: i32) -> bool — (eng4) Also removes arrows and XP orbs (inside PROJECTILE_HIT, for that arrow it ends without hit or movement)
 teleport_to(eid: i32, x: f64, y: f64, z_: f64, yaw: f32, pitch: f32) -> bool
 set_motion(eid: i32, mx: f64, my: f64, mz: f64) -> bool
+reset_hurt_resist(eid: i32) -> bool
+set_fire_ticks(eid: i32, ticks: i32) -> bool — (eng3) Works on arrows too (fire arrow: target hit burns 5 seconds · (eng4) a fire arrow ignites TNT it touches). (eng4) Inside the PROJECTILE_HIT event, that arrow's entity().fire is visible and can be changed
+set_fall_distance(eid: i32, d: f32) -> bool
+absorption(eid: i32) -> Option<f32>
+set_absorption(eid: i32, v: f32) -> bool
 hurt(eid: i32, amount: f32, src: i32, by: i32) -> bool
+allow_client_pos(player: i32, x: f64, y: f64, z_: f64, r: f32) -> bool — (eng3) Allow ctl::set_pos on that player's client inside a sphere with center and radius r (≤ 4, 0 = close)
 heal_entity(eid: i32, amount: f32) -> bool
 potion(eid: i32, id: i32, secs: i32, amp: i32, hide_particles: bool) -> bool
+potion_ticks(eid: i32, id: i32, ticks: i32, amp: i32, hide_particles: bool) -> bool — (sbwengine 7) Vanilla PotionEffect ticks as is (20 ticks = 1 second), ticks 0 = remove
+effects(eid: i32) -> Option<Vec<Effect>> — (sbwengine 8) Active effects in id order (Effect { id, ticks remaining, amp, ambient, particles }), players and mobs; None if not a living thing
 custom_name(eid: i32, v: &str) -> bool
 equipment(eid: i32, slot: i32) -> Option<Vec<u8>>
 set_equipment(eid: i32, slot: i32, item: &[u8]) -> bool
@@ -509,6 +571,8 @@ score_set(objective: &str, who: &str, v: i32) -> bool
 score_add(objective: &str, who: &str, v: i32) -> bool
 score_get(objective: &str, who: &str) -> Option<i32>
 team_join(team_name: &str, who: &str, join: bool) -> bool
+team_of(eid: i32) -> Option<String> — (sbwengine 11) Vanilla Entity.getTeam (player = name, mob = looked up by UUID). No team or missing entity = None
+same_team(a: i32, b: i32) -> Option<bool> — (sbwengine 11) Vanilla isOnSameTeam (1.20 isAlliedTo). If either has no team = false, missing entity = None
 op(eid: i32) -> i32
 set_op(eid: i32, on: bool) -> bool
 player_data(eid: i32) -> Option<Vec<u8>>
@@ -519,6 +583,7 @@ enchant_level(eid: i32, slot: i32, name_: &str) -> i32
 world_time() -> i64
 set_world_time(t: i64) -> bool
 set_weather(kind: i32, ticks: i32) -> bool
+weather() -> (f32, f32)
 game_rule(n: &str) -> Option<String>
 set_game_rule(n: &str, v: &str) -> bool
 world_spawn() -> Option<(i32, i32, i32)>
@@ -565,11 +630,11 @@ kind::CHUNK_POPULATE — [cx, cz] — after vanilla populate (decoration) (POST 
 kind::TICK_START — [tick] (POST only)
 kind::TICK_END — [tick] (POST only)
 kind::PROJECTILE_HIT — [arrow eid, shooter eid, hit eid(-1), bx,by,bz, 1 entity/2 block]
-kind::EXPLOSION — [owner eid, x,y,z, size, break ✎(0/1)] list=blocks to break ✎(subset)
+kind::EXPLOSION — [owner eid (TNT = igniter), x,y,z, size, break ✎(0/1), causing eid] list = cells to be broken ✎ (subset)
 kind::CMD_RUN — (no subscribe, this mod only) [eid, my command number] data=argument string
 kind::CMD_COMPLETE — (no subscribe, this mod only) [eid, my command number] data=line typed so far (without `/`, includes command name)
 kind::NET_RECV — (no subscribe, this mod only) [eid] data=bytes sent by the client (mc_net)
-struct Event { kind: i32, phase: i32, cancellable: bool, cancelled: bool, nums: Vec<f64>, data: Vec<u8>, list: Vec<(i32, i32, i32)> } — one event (unpacked from the bytes given by isrv)
+struct Event { kind: i32, phase: i32, cancellable: bool, cancelled: bool, nums: Vec<f64>, data: Vec<u8>, list: Vec<(i32, i32, i32)> } — one event (the bytes Umbra gave, unpacked)
 Event.num(k: usize) -> f64
 Event.int(k: usize) -> i32
 Event.text() -> &str
@@ -591,12 +656,16 @@ ev::USE
 ev::HIT_ENTITY
 ev::USE_ON_BLOCK
 ev::USING
+ev::CRAFT — (eng3) When a crafting grid whose result is this item matches (`craft`)
 struct Hook { ev: i32, item: u32, eid: i32, x: i32, y: i32, z: i32, c: i32, damage: i32 } — one hook event
 held(eid: i32) -> Option<(i32, u8, i32)>
 damage_held(eid: i32, n: i32) -> bool
 consume_held(eid: i32, n: i32) -> i32
 give(eid: i32, item: i32, count: u8, meta: i32) -> bool
 num(name: &str) -> Option<i32>
+craft_slot(slot: i32) -> Option<(i32, u8, i32)> — (eng3) One crafting slot inside the craft hook (item, count, damage)
+craft_nbt(slot: i32) -> Option<Vec<u8>> — (eng3) NBT tag of that slot inside the craft hook
+craft_out(damage: Option<i32>) -> i32 — (eng3) Value to return from the craft hook (Some(d) = damage d · None = no result · 0 = unchanged)
 
 ## srvpack [mc_srv_pack] — (rtmpack, v7) Server mod pack reading
 packs() -> Vec<String> — zip/jar names in the server pack folder (sorted)
@@ -627,6 +696,7 @@ ClientV1.gui_open() -> bool
 ClientV1.multiplayer() -> bool
 ClientV1.hud_editing() -> bool
 ClientV1.third_person() -> bool — ---- RTM-B ---- whether in third person
+ClientV1::FLAG_HIDE_GUI · ClientV1.hide_gui() -> bool — (engcli) F1 GUI hidden (vanilla hideGUI). Vanilla renderHand doesn't draw the first-person hand then — first-person drawing a mod does with draw3 should be turned off too (the engine skips flag::VIEW draws and draw3::arm)
 struct ItemV2 { id: i16, count: u8, ench: bool, damage: i16, max_damage: i16 } — one item slot (8 bytes)
 ItemV2::SIZE
 ItemV2::from_bytes(b: &[u8]) -> Self

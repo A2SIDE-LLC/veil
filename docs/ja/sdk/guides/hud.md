@@ -1,6 +1,6 @@
 # HUD の文字とパーツ
 
-画面上にテキスト・矩形・画像を描画する仕組みです。クライアントモッド（`mc189_mod!`）の `hud` で行います。
+画面の上に文字・ボックス・画像を描く作業です。`veil_mod!` の `main:` に渡した型（`Mod` トレイト）の `hud` で行います。
 
 ## 基本：テキストと矩形
 
@@ -28,17 +28,14 @@ fn cell(x: f32, y: f32, w: f32, h: f32, on: bool, label: &str, off: u32) {
 
 バニラの見た目に縛られずに描画するには `mc189_mod_sdk::ui2` を使います。角丸、枠線、円、グラデーション、影、背景のぼかしがあります。条件が 2 つあります。
 
-- `abi = 4` であり、`groups` に `"ui"` がある場合にリンクされます。`groups` には `base` も一緒に記述します。
+- 版 4 以上（`veil_mod!` の既定）で、`groups` に `"ui"` がないとリンクされません。`groups` に `base` も一緒に書きます。
 - HUD およびモッド画面を描画する関数の **中でのみ** 描画されます。外で呼ぶと何も描画せず 0 を返します。
 
 <!-- snip:hud_ui2 -->
 ```rust
 #![no_std]
-extern crate alloc;
-
-use alloc::format;
+use mc189_mod_sdk::prelude::*;
 use mc189_mod_sdk::ui2::{self, Radii};
-use mc189_mod_sdk::{client, hud, mc189_mod, sub, subscribe, Mod};
 
 struct Card;
 
@@ -55,8 +52,15 @@ impl Mod for Card {
     }
 }
 
-mc189_mod!(Card, abi = 4, id = "hud_card", name = "HUD card", version = "1.0.0",
-           description = "角丸カードに FPS", authors = ["me"], groups = ["base", "ui"]);
+veil_mod! {
+    id: "hud_card",
+    name: "HUD カード",
+    version: "1.0.0",
+    description: "角の丸いカードに FPS",
+    authors: ["me"],
+    main: Card,
+    groups: ["base", "ui"],
+}
 ```
 
 `ui2::rect(x, y, w, h, 角の丸み, argb)` はこちらでは（x, y, **幅, 高さ**）です。`hud::rect` と異なります。その他の図形（`stroke`・`circle`・`line`・`shadow`・`blur`・`nine`）や変換スタック（`save`・`translate`・`clip`）については、[reference.md](../reference.md) の `ui2` を参照してください。フォントファイルを読み込んで使う `ui2::Font` とアニメーション補助（`Anim`・`ease`）を使った大きな例は `mods-examples/ui_showcase` にあります。
@@ -67,7 +71,7 @@ mc189_mod!(Card, abi = 4, id = "hud_card", name = "HUD card", version = "1.0.0",
 
 ゲームの HUD 配置エディターでは、ユーザーがウィジェットをドラッグして移動します。モッドが描画する塊を**パーツ**に分けておけば、パーツごとに個別に移動できます。
 
-1. `mc189_hud_parts!("fps" = "FPS", "cps" = "CPS");` でパーツ id とエディターに表示する名前を記述します。記述した順序がパーツ番号になります。id は `[a-z0-9_]{1,32}` です。
+1. `veil_mod!` に `hud_parts: ["fps" = "FPS", "cps" = "CPS"]` 欄（旧方式は `mc189_hud_parts!("fps" = "FPS", "cps" = "CPS");`）で、パーツの id とエディターに表示する名前を書きます。書いた順番がパーツの番号です。id は `[a-z0-9_]{1,32}`。
 2. 描画の前に `hud::part(0)`、次の塊の前に `hud::part(1)` のように番号を呼び出します。その呼び出しから次の呼び出しまでに描画したものがそのパーツになります。
 
 <!-- src:mods-examples/fps_cps/src/lib.rs -->
@@ -100,11 +104,75 @@ mc189_hud_parts!("fps" = "FPS", "cps" = "CPS");
 
 普段は隠している HUD（例：ワールド外にいる、条件が合わないなど）も、`hud_editing()` のときは描画する必要があります。そうすることで配置エディターに要素として表示されます。`third_person()` は三人称視点かどうかを判定します。
 
+## 自分の位置・向き・時計：`player()` と `now_ms()`
+
+[reference.md](../reference.md) の 1 行説明は短く切られているので、よく聞かれる値の意味をここに書きます（ゲームで動かして確認したもの）。
+
+| 値 | 意味 |
+|---|---|
+| `player().x / y / z` | 足の位置（ブロック単位、1 ティック遅れの値） |
+| `player().yaw` | バニラの yaw そのまま（度）。**0 = 南（+Z）、90 = 西（−X）、180 = 北（−Z）、270 = 東（+X）**。F3 の `Facing` の括弧内の最初の数字と同じです。360 を超えたり負になったりするので、自分で 0..360 に巻き戻します |
+| `player().pitch` | バニラの pitch（度）。バニラの規則では正 = 下、負 = 上（モッドで読んだ値では確認できていません。未確認） |
+| `now_ms()` | **Unix エポックのミリ秒（UTC）**。タイムゾーンの情報はありません — 日本時間は自分で +9 時間します（下の例は設定で選べるようにしています） |
+| ゲーム内の一日の時刻 | クライアント側の関数はありません。サーバーの欄で `srvdata::world_time()`（[server.md](server.md)） |
+
+`no_std` なので `f32::rem_euclid` のようなメソッドがありません（[faq.md](../faq.md)）。角度は `%` で巻き戻します。
+
+<!-- snip:hud_clock -->
+```rust
+#![no_std]
+use mc189_mod_sdk::prelude::*;
+
+const TZ: Slider = Slider::new("tz", "タイムゾーン (UTC+)", -12.0, 14.0, 1.0, 9.0).tip("日本 = 9");
+const SETTINGS: Table = Table::new(Category::Hud, Icon::Compass).items(&[TZ.item()]);
+
+/// バニラの yaw → 8 方位 (0 = 南, 90 = 西, 180 = 北, 270 = 東)
+fn dir8(yaw: f32) -> &'static str {
+    const N: [&str; 8] = ["南", "南西", "西", "北西", "北", "北東", "東", "南東"];
+    let y = yaw % 360.0;
+    let y = if y < 0.0 { y + 360.0 } else { y };
+    N[((y + 22.5) / 45.0) as usize % 8]
+}
+
+struct Clock {
+    line: String,
+}
+
+impl Mod for Clock {
+    fn init() -> Self {
+        subscribe(sub::HUD | sub::TICK);
+        Clock { line: String::new() }
+    }
+
+    // 文字列はティック(20Hz)で作っておき、hud では描くだけ
+    fn tick(&mut self) {
+        let secs = (now_ms() / 1000) as i64 + TZ.get_i32() as i64 * 3600; // now_ms = UTC エポック
+        let day = secs.rem_euclid(86_400);
+        self.line = format!("{:02}:{:02}  {}", day / 3600, day / 60 % 60, dir8(player().yaw));
+    }
+
+    // 右下: gw・gh を基準に (固定の数字で埋め込まない)
+    fn hud(&mut self, _partial: f32, gw: u32, gh: u32) {
+        let w = hud::text_width(&self.line);
+        hud::text(gw as f32 - w - 4.0, gh as f32 - 12.0, 0xFFFF_FFFF, true, &self.line);
+    }
+}
+
+veil_mod! {
+    id: "hud_clock",
+    name: "時刻・方角",
+    version: "1.0.0",
+    main: Clock,
+    settings: SETTINGS,
+}
+```
+
 ## よくあるつまずき
 
 - **`hud` が呼ばれない**：`init` で `subscribe(sub::HUD)` をしたか確認します。`tick`・`event` も同様に、購読したものだけが届きます。
+- **`hud` は呼ばれている（ログで確認）のに画面に何もない**：F3 デバッグ画面が開いていませんか。HUD 配置の要素ごとに「F3 を開くと非表示」が**既定でオン**で、モッドの HUD も同じように隠れます（`hud_parts` を書いていないモッドも）。F3 を閉じるか、ハブのその要素の設定で「F3 を開くと非表示」をオフにします。「タブ一覧を開くと非表示」・「チャットを開くと非表示」は既定でオフです。
 - **画面サイズがわからず位置がずれる**：右端・下端に合わせるには `hud` の `gw`・`gh` を使います。固定の数値で指定すると GUI スケールが変わったときにずれます。
-- **バニラ HUD の隣に配置したいのにバージョンごとに位置が違う**：接続バージョンが 1.9 以上だとホットバーの隣にオフハンド欄が現れる、といった違いがあります。`ExtendVERSION` モッドに位置を問い合わせるヘルパーが `mc189_mod_sdk::ev` にあります。`depends = ["extendversion@>=1.0"]` が必要で、abi 4 です。例：`ev_demo`。
+- **バニラの HUD の隣に付けたいが、バージョンごとに位置が違う**：接続先のバージョンが 1.9 以上ならホットバーの横にオフハンドのスロットができる、といった具合です。`ExtendVERSION` モッドに位置を問い合わせるヘルパーが `mc189_mod_sdk::ev` にあります。`depends: ["extendversion@>=1.0"]` 欄が必要で、版 4 です。サンプル `ev_demo`。
 - **フレームごとに `Vec`・`String` を新しく作っている**：`hud` はフレームごとに呼ばれます。時間制限（5〜6 ms）があり、超過するとそのモッドは無効化されます。値は `tick`（20Hz）で計算しておき、`hud` では描画のみを行います。
 - **設定をユーザーが変更できるようにしたい**：[settings.md](settings.md) を参照してください。
 

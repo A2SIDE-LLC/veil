@@ -13,9 +13,7 @@ To check whether a key is held down, use `keys::is_down(id)`. The **"moment of p
 <!-- snip:keys_toggle -->
 ```rust
 #![no_std]
-extern crate alloc;
-
-use mc189_mod_sdk::{hud, keys, mc189_mod, sub, subscribe, Mod};
+use mc189_mod_sdk::prelude::*;
 
 struct Toggle {
     key: keys::KeyId,
@@ -44,8 +42,14 @@ impl Mod for Toggle {
     }
 }
 
-mc189_mod!(Toggle, id = "key_toggle", name = "Key Toggle", version = "1.0.0",
-           description = "Turns text on and off with a key", authors = ["me"]);
+veil_mod! {
+    id: "key_toggle",
+    name: "Key Toggle",
+    version: "1.0.0",
+    description: "Toggles text on and off with a key",
+    authors: ["me"],
+    main: Toggle,
+}
 ```
 
 ## Receiving Key Events

@@ -1,6 +1,6 @@
 # 아이템
 
-아이템도 블록처럼 **서버가 주인**이다. 정의(최대 개수·내구도·도구·음식)는 JSON 으로 적고, 동작은 훅으로 짠다. 틀은 `mc189_mod_v5!` ([blocks.md](blocks.md) 의 「모양」 참고).
+아이템도 블록처럼 **서버가 주인**이다. 정의(최대 개수·내구도·도구·음식)는 JSON 으로 적고, 동작은 훅으로 짠다. 틀은 블록과 같은 `veil_mod!` 의 `content:` 칸이다 ([blocks.md](blocks.md) 의 「모양」 참고).
 
 ## 최소 예: `decl::Content` 표
 
@@ -11,28 +11,14 @@
 //! my item — 아이템 모드 틀 (`mc189 mod new --template item`). 같은 wasm 이 클라와 서버에서 돈다.
 //! 아이템·조합법은 [`CONTENT`] 표에 한 번만 — 등록(양쪽)·그림(클라)·훅 번호가 같이 나온다.
 #![no_std]
-extern crate alloc;
-
-use mc189_mod_sdk::decl::{Content, Item};
+use mc189_mod_sdk::prelude::*;
 use mc189_mod_sdk::srvitem::{ev, Hook};
-use mc189_mod_sdk::{mc189_content, mc189_mod_v5, mc189_res, srvblock};
 
-mc189_res!("charm.png" => include_bytes!("../assets/charm.png"));
-
-/// 정의 칸은 docs/ko/spec/mods-v5.md §13, 조합법 칸도 §13
+/// 정의 칸·조합법 칸은 docs/ko/sdk/guides/items.md
 const CONTENT: Content = Content::new()
     .items(&[Item::new("charm", r#"{"display":"부적","stack":16,"hooks":["use"],"lore":["우클릭하면 반짝인다"]}"#).texture("charm.png")])
     .recipes(&[r#"{"type":"shapeless","ingredients":["minecraft:paper","minecraft:glowstone_dust"],"result":{"item":"my_item:charm","count":2}}"#]);
-mc189_content!(CONTENT);
 const CHARM: u32 = CONTENT.item("charm");
-
-fn common() {
-    CONTENT.common();
-}
-
-fn client() {
-    CONTENT.client();
-}
 
 /// 서버 훅 — 허공 우클릭: 둘레에 입자 (EnumParticleTypes 10 = magicCrit)
 fn on_item(h: &Hook) -> i32 {
@@ -44,8 +30,17 @@ fn on_item(h: &Hook) -> i32 {
     0
 }
 
-mc189_mod_v5!(id = "my_item", name = "my item", version = "0.1.0", description = "my item", authors = ["me"],
-    groups = ["base", "content", "server"], common = common, client = client, item_hook = on_item);
+veil_mod! {
+    id: "my_item",
+    name: "my item",
+    version: "0.1.0",
+    description: "my item",
+    authors: ["me"],
+    groups: ["base", "content", "server"],
+    res: ["charm.png" => include_bytes!("../assets/charm.png")],
+    content: CONTENT,
+    item_hook: on_item,
+}
 ```
 
 - `.items(&[Item::new("이름", 정의JSON).texture("png")])`, `.recipes(&[조합법JSON, …])`. 정의 JSON 의 `name` 은 표의 이름이 들어가니 적지 않아도 된다.
@@ -60,14 +55,15 @@ mc189_mod_v5!(id = "my_item", name = "my item", version = "0.1.0", description =
 | 칸 | 기본 | 뜻 |
 |---|---|---|
 | `name` | (필수) | `[a-z0-9_./]{1,64}`. 앞에 `모드id:` 가 붙는다 |
-| `display` | 이름 그대로 | 보이는 이름 1..64 글자 |
+| `display` | 이름 그대로 | 보이는 이름 1..64 글자 (툴팁·인벤토리·크리에이티브 검색). 리소스 팩 lang 키 `item.<모드id>:<이름>.name` 이 있으면 그것이 먼저 — 언어별 이름은 [blocks.md](blocks.md) 「보이는 이름」 |
 | `tool` | 없음 | `{kind, level, speed, damage}`. `kind` = `pickaxe`·`axe`·`shovel`·`sword`, `level` 0..3 (나무·돌·철·다이아), `speed` 기본 2.0, `damage` 기본 0 |
 | `food` | 없음 | `{heal 0..20, saturation 기본 0.6, always}`. `always` 면 배불러도 먹는다 |
 | `stack` | 도구 1, 그 밖 64 | 1..64 |
 | `durability` | 0 | 0..32767. 0 이면 안 닳는다 |
 | `fuel` | 0 | 화로 연료 틱 |
-| `hooks` | `[]` | `use` · `hit_entity` · `use_on_block` |
+| `hooks` | `[]` | `use` · `hit_entity` · `use_on_block` · `craft` |
 | `lore` | `[]` | 툴팁 회색 줄, 8줄 × 128 글자 |
+| `subtypes` | false | (eng4) 손상값이 「종류」인 아이템 (예: 기뢰 0·1·2). 손상값 다르면 한 칸에 안 합치고, 안 닳는다 (정품 hasSubtypes) |
 
 `tool` 과 `food` 는 같이 못 쓴다. 정의가 틀리면 그 모드 로드가 실패한다. 도구 동작(캐는 힘·공격력·닳기)과 먹기(32틱)는 정품 공식 그대로다.
 
@@ -96,6 +92,7 @@ mc189_mod_v5!(id = "my_item", name = "my item", version = "0.1.0", description =
 | `USE` | 허공 우클릭 | `eid`, `damage` | 1 이면 정품 쓰기·먹기를 안 한다 |
 | `HIT_ENTITY` | 때림 | `eid`, `c` = 맞은 eid | 안 본다 |
 | `USE_ON_BLOCK` | 블록에 우클릭 | `eid`, `x y z`, `c` = 면 | 1 이면 처리한 것으로 본다 |
+| `CRAFT` (eng3) | 이 아이템이 결과인 조합이 맞음 (결과 칸이 찰 때마다) | `eid`, `x` = 조합칸 너비, `y` = 결과 개수, `damage` = 조합법 결과 손상값. 재료는 `srvitem::craft_slot(i)`·`craft_nbt(i)` | `srvitem::craft_out(Some(d))` = 결과 손상값 d · `craft_out(None)` = 결과 없음 · 0 = 그대로 |
 
 훅 안에서 `srvitem`(든 아이템 읽기·닳이기·개수 줄이기·주기)과 `srvblock`(세계 읽기·쓰기) 을 쓴다.
 
@@ -116,9 +113,20 @@ mc189_mod_v5!(id = "my_item", name = "my item", version = "0.1.0", description =
 
 ## 그림
 
-`item::model("이름", "텍스처.png")` 를 `client` 에서 부른다. 정품 아이템 모델 변환(손에 든 모양)을 빌린다. 도구는 같은 종류의 나무 도구 것, 그 밖은 사과 것이다. 텍스처는 `mc189_res!` 로 wasm 안에 넣는다.
+`item::model("이름", "텍스처.png")` 를 `client` 에서 부른다. 정품 아이템 모델 변환(손에 든 모양)을 빌린다. 도구는 같은 종류의 나무 도구 것, 그 밖은 사과 것이다. 텍스처는 `res:` 칸(옛 길 `mc189_res!`)으로 wasm 안에 넣는다.
 
 크리에이티브 창에는 이 모드의 탭이 자동으로 생긴다. 탭을 나누고 싶으면 `reg::creative_tab(json)` (`id`, `title`, `icon`, `items`, `hide`) 을 `common` 안에서 부른다.
+
+## 종류 (variants, SDK 0.5.2)
+
+아이템 하나를 손상값으로 나눠 종류마다 이름·그림·탭 칸을 따로 낸다 (원본 포지 `getHasSubtypes`·`getSubItems`). 정의 JSON 의 `variants` 칸을 쓴다. 예제는 [`item_variants`](../../../../mods-examples/item_variants/src/lib.rs).
+표(`decl`)로 쓸 때는 `Variant` 로 한 줄에 적을 수 있다 — 정의에 `"subtypes":true`·`"variants"` 를 붙여 등록하고, `.texture()` 를 준 종류는 `client` 에서 `item::model_meta` 를 불러 준다.
+
+```rust
+Item::new("signal_lamp", r#"{"display":"신호등"}"#)
+    .texture("lamp.png")
+    .variants(&[Variant::new(0, "신호등 (빨강)").texture("lamp_red.png"), Variant::new(3, "신호등 (꺼짐)")])
+```
 
 ## 직접 부르기 (표 없이)
 
@@ -127,11 +135,9 @@ mc189_mod_v5!(id = "my_item", name = "my item", version = "0.1.0", description =
 <!-- snip:item_min -->
 ```rust
 #![no_std]
-
+use mc189_mod_sdk::prelude::*;
 use mc189_mod_sdk::srvitem::{ev, Hook};
-use mc189_mod_sdk::{item, mc189_mod_v5, mc189_res, reg, srvblock};
-
-mc189_res!("charm.png" => include_bytes!("charm.png"));
+use mc189_mod_sdk::item;
 
 const CHARM: &str = r#"{"name":"moon_charm","display":"달 부적","stack":16,"hooks":["use"],"lore":["우클릭하면 딸랑"]}"#;
 const RECIPE: &str = r#"{"type":"shaped","pattern":["GG","GS"],"key":{"G":"minecraft:glowstone_dust","S":"minecraft:stick"},"result":{"item":"moon_charm:moon_charm"}}"#;
@@ -156,24 +162,25 @@ fn item_hook(h: &Hook) -> i32 {
     0
 }
 
-mc189_mod_v5!(
-    id = "moon_charm",
-    name = "달 부적",
-    version = "1.0.0",
-    description = "우클릭하면 소리가 나는 아이템",
-    authors = ["me"],
-    groups = ["base", "content", "server"],
-    common = common,
-    client = client,
-    item_hook = item_hook,
-);
+veil_mod! {
+    id: "moon_charm",
+    name: "달 부적",
+    version: "1.0.0",
+    description: "우클릭하면 소리가 나는 아이템",
+    authors: ["me"],
+    groups: ["base", "content", "server"],
+    common: common,
+    client: client,
+    item_hook: item_hook,
+    res: ["charm.png" => include_bytes!("charm.png")],
+}
 ```
 
-`item_hook` 은 `block_hook` 뒤, `ent_hook` 앞에 꽂는다 (인수 순서가 정해져 있다).
+`veil_mod!` 칸은 순서가 자유다 (옛 `mc189_mod_v5!` 는 `item_hook` 을 `block_hook` 뒤, `ent_hook` 앞에 꽂아야 했다).
 
 ## 자주 막히는 것
 
-- **`h.item` 번호가 안 맞는다**: `h.item` 은 숫자 id 가 아니라 **`item_def` 를 부른 순서**(0부터)다. 이름으로 구분하려면 순서를 상수로 박아 두거나 `srvitem::num("이름")` 과 비교한다.
+- **`h.item` 번호가 안 맞는다**: `h.item` 은 세계의 숫자 id 가 아니라 이 모드의 **블록·아이템·몹을 합친 등록 순번**(0부터)이다 ([blocks.md](blocks.md) 의 「훅 번호 함정」). 표를 쓰면 `CONTENT.item("이름")` 과 비교하고, 직접 등록했으면 `reg::item_def` 가 돌려준 값을 저장해 둔다. `srvitem::num("이름")` 은 **이 세계의 아이템 번호**(`give`·`held` 에 쓰는 것)라 `h.item` 과 비교하면 안 맞는다.
 - **조합이 안 된다**: `key` 의 글자가 `pattern` 에 다 있는지, 재료 이름이 맞는지 서버 로그를 본다 (`v5 조합법을 못 씀`).
 - **`item_hook` 이 안 불린다**: JSON `hooks` 에 이름을 적었는지, 매크로에 꽂았는지.
 - **모드가 로드되지 않는다**: `food` 와 `tool` 을 한 아이템에 같이 썼거나 JSON 칸 이름이 틀렸다. 정의가 틀리면 모드 전체가 로드 실패다.

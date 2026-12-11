@@ -45,10 +45,16 @@ The block needs `"tile": true` (`Items` go into the same tile line as the mod st
     "slots": [[56,17],[56,53],[116,35]],  // chest layout if empty
     "bars": [{"prop":2, "max_prop":3, "x":79, "y":34, "w":24, "h":17, "dir":"right", "u":176, "v":14},
              {"prop":0, "max_prop":1, "x":56, "y":36, "w":14, "h":14, "dir":"up", "u":176, "v":0}],
-    "texts": [{"prop": 0, "x": 8, "y": 70, "argb": 4210752, "text": "Remaining fire %d"}]
+    "texts": [{"prop": 0, "x": 8, "y": 70, "argb": 4210752, "text": "Remaining fire %d"}],
+    // ---- sbwengine ---- (optional; without them the canonical bytes and registration hash are unchanged)
+    "player": [8, 84],                    // top-left slot of the 3×9 inventory (hotbar is +58). Default (8, height−83)
+    "images": [{"tex": "inv.png", "x": 0, "y": 76, "w": 176, "h": 90, "u": 0, "v": 0, "tex_w": 256, "tex_h": 256}],  // overlays drawn after the background ≤8
+    "inventory_label": true               // the "Inventory" text (inventory y−11). false = not drawn
   }
 }
 ```
+
+- (sbwengine) Using `"cols": c, "rows": r` (c ≤ 17, r ≤ 6) instead of `slots` gives c·r slots, laid out by default as a c-column grid; if it isn't 9 columns, the inventory is centered. Block definitions are still limited to 54 slots — more than 54 is the entity container `ent_open_def` (up to 102, docs/en/spec/sbwengine.md §10).
 
 - If a bar has `u,v`, that region of the background texture is cut out and drawn (vanilla GuiFurnace drawTexturedModalRect). Otherwise, a `fill` colored rectangle. Length = value·length/max (max = the `max_prop` progress value or `max`).
 - If the mod slot count is not a multiple of 9, the window is a `minecraft:chest` with the slot count rounded up, and the remainder are **locked empty slots** (`St::Pad`: always empty and cannot be placed into). Our client places them off-screen so they are not visible. On vanilla clients they appear as empty chest slots, and if you try to put items in, the server rejects it.

@@ -1,21 +1,22 @@
 # Blocks
 
-Creates a new block. Blocks are **owned by the server (isrv)**. Definitions (shape·hardness·drops) are written as data, and behavior is written in hooks the server calls. The same `.wasm` runs on both client and server. Singleplayer also runs on the built-in server (isrv), so it works the same. On Paper and vanilla servers, this feature is disabled.
+Create new blocks. Blocks are **owned by the server (Umbra)**. The definition (model, hardness, drops) is written as data, and behavior is written in hooks the server calls. The same `.wasm` runs on both client and server. Single player also runs on the built-in server (Umbra), so it works the same. On Paper or vanilla servers this feature is off.
 
 ## Mod template
 
-The mod template is different. Instead of the client mod `mc189_mod!`, use **`mc189_mod_v5!`** and plug in several functions by name.
+The macro is the same `veil_mod!`. Put the block table in the `content:` field and the server hook in the `block_hook:` field, and the macro picks version 5 (one client+server wasm). A client body such as a HUD can go in too with `main:` (example `easy_block`). The old way plugs functions by name into `mc189_mod_v5!`.
 
-| Argument | Where | What it does |
+| Field | Where | What it does |
 |---|---|---|
-| `common = fn` | Client and server | **Required.** Registration (`reg::block_def`). Both sides must produce the same result or connection fails |
-| `client = fn` | Client only | Shape·textures (`block::model`) |
-| `block_hook = fn` | Server only | Block hook. `fn(&srvblock::Hook) -> i32` |
-| `groups = [...]` | | Permission groups used (below) |
+| `content: table` | Both client and server | The block table (`decl::Content`). The macro does registration, models and compile-time checks |
+| `common: function` | Both client and server | For registering directly without a table (`reg::block_def`). Both sides must produce the same result to connect |
+| `client: function` | Client only | For setting the model directly without a table (`block::model`) |
+| `block_hook: function` | Server only | Block hook. `fn(&srvblock::Hook) -> i32` |
+| `groups: [...]` | | Permission groups you use (below) |
 
-Use the arguments **in exactly this order** (`id, name, version, description, authors, groups, common, client, …`). If the order is wrong, the macro only reports a mismatch with no explanation.
+Field order is free. If a name is wrong, the compile error shows the correct field names. (The old `mc189_mod_v5!` had to keep the order `id, name, version, description, authors, groups, common, client, …` and required `common`.)
 
-One rule is important. **Registration inside `common` must be unconditional and in the same order on client and server.** The hash of the registration results is compared on connect, and if they differ, the connection is cut with "mod version differs from the server". Do not register on only one side with an `if`.
+One rule matters. **Registration (the `content` table, or inside `common`) is done unconditionally, in the same order on client and server.** The hash of the registration result is compared on connect, and if it differs you are disconnected with "mod version differs from the server". Don't register on only one side with `if`.
 
 ## Minimal example: the `decl::Content` table
 
@@ -26,28 +27,14 @@ A block is written **once in the table**. Registration (both sides), shape (clie
 //! my block — block mod template (`mc189 mod new --template block`). The same wasm runs on client and server (including the built-in singleplayer server).
 //! Blocks are written **once** in the [`CONTENT`] table — registration (both sides), shape (client), and hook IDs all come from it.
 #![no_std]
-extern crate alloc;
+use mc189_mod_sdk::prelude::*;
+use mc189_mod_sdk::srvblock::{ev, Hook};
 
-use mc189_mod_sdk::decl::{Block, Content};
-use mc189_mod_sdk::srvblock::{self, ev, Hook};
-use mc189_mod_sdk::{mc189_content, mc189_mod_v5, mc189_res};
-
-mc189_res!("glow.png" => include_bytes!("../assets/glow.png"));
-
-/// Definition fields are documented in docs/en/spec/mods-v5.md §11·§12 (name is the table's name)
+/// Definition fields: docs/en/sdk/guides/blocks.md (name gets the name from the table)
 const CONTENT: Content = Content::new().blocks(&[
     Block::new("glow_block", r#"{"light":15,"hardness":0.5,"sound":"glass","hooks":["use"]}"#).cube("glow.png"),
 ]);
-mc189_content!(CONTENT);
 const GLOW: u32 = CONTENT.block("glow_block");
-
-fn common() {
-    CONTENT.common();
-}
-
-fn client() {
-    CONTENT.client();
-}
 
 /// Server hook — plays a sound on right-click
 fn on_block(h: &Hook) -> i32 {
@@ -58,12 +45,22 @@ fn on_block(h: &Hook) -> i32 {
     0
 }
 
-mc189_mod_v5!(id = "my_block", name = "my block", version = "0.1.0", description = "my block", authors = ["me"],
-    groups = ["base", "content", "server"], common = common, client = client, block_hook = on_block);
+// With content the version is 5 (client+server). To add a client HUD too, add `main: Type`
+veil_mod! {
+    id: "my_block",
+    name: "my block",
+    version: "0.1.0",
+    description: "my block",
+    authors: ["me"],
+    groups: ["base", "content", "server"],
+    res: ["glow.png" => include_bytes!("../assets/glow.png")],
+    content: CONTENT,
+    block_hook: on_block,
+}
 ```
 
 - `CONTENT.common()` performs registration (`reg::*`), and `CONTENT.client()` sets up shape (`block::model`). Both only read the table, so no condition creeps into `common`.
-- `mc189_content!(CONTENT)` validates the table at compile time. It checks name rules `[a-z0-9_./]{1,64}`, duplicate names across kinds, that definitions start with `{`, 1..16 `per_meta` models, and the limits of 4096 registrations and 1024 crafting recipes.
+- The `content: CONTENT` field checks the table at compile time (`mc189_content!(CONTENT)` in the old way). It checks the name rule `[a-z0-9_./]{1,64}`, names colliding across kinds, whether definitions start with `{`, 1..16 `per_meta` models, and the limits of 4096 registrations and 1024 recipes.
 - `const GLOW: u32 = CONTENT.block("glow_block")` is the **hook ID**. If the name is not in the table, it is a compile error.
 - The `"name"` in the definition JSON is optional (the table's name is prepended). If present, it must match the table name. A name with no definition is `Block::basic("name")` or `Block::new("name", "")`.
 - Shape: `.cube("tex.png")` applies one texture to all six faces, `.model("model", "tex.png")` uses a single model, `.per_meta(&["m0","m1",…], "tex.png")` uses one model per state.
@@ -79,23 +76,69 @@ These are the fields of `reg::block_def(json)`. Up to 64 KiB. The normalized byt
 | Field | Default | Meaning |
 |---|---|---|
 | `name` | (required; may be omitted in the `decl` table) | `[a-z0-9_./]{1,64}` |
+| `display` | none (registration name) | Display name, 1..64 characters. See "Display names" below |
 | `states` | 1 | 1..16 (number of metas) |
 | `collision` | full block | Box list `[[x0,y0,z0,x1,y1,z1], …]` (applies to all states) or `{"meta": list}`. Coordinates 0..1, up to 16 boxes. Empty list = passable |
 | `outline` | bounding box of collision | A single box or `{"meta": box}` |
-| `hardness`·`resistance` | 1.5 · hardness×5 | -1 = unbreakable |
+| `hardness`·`resistance` | 1.5 · hardness×5 | -1 = unbreakable. `resistance` is the vanilla 1.8 blockResistance value (stone 30) — explosion rays use this value / 5 (for a 1.13+ `explosionResistance` value, write it ×5: 1.20 strength(10, 20) → 100) |
+| `push` | normal | Piston reaction (vanilla Material mobility): `normal` pushed · `destroy` breaks and drops when pushed · `block` not pushed. Blocks with `hardness` -1 or `tile`/`inventory` are never pushed, as in vanilla |
 | `tool`·`harvest_level` | pickaxe · -1 | `pickaxe`/`axe`/`shovel`/`sword`/`shears`/`none`, harvest_level -1..3 (-1 = drops even bare-handed) |
 | `light`·`opacity`·`translucent` | 0 · 255 if fully opaque · false | |
 | `sound` | stone | `stone` `wood` `gravel` `grass` `metal` `glass` `cloth` `sand` `snow` `ladder` `anvil` `slime` |
 | `place` | fixed | `fixed` · `facing4` · `half` · `facing4_half` (meta is set from facing and top/bottom when placed) |
 | `drops` | `[{"item":"self"}]` | `{item, count: N or [min, max], meta, chance}` up to 8 rows. `item` is `self`·`minecraft:name`·`modid:name` |
 | `fallback` | none | Merely a placeholder for vanilla clients. Not the appearance on the 月蝕 Eklise client |
-| `hooks` | `[]` | Hooks to receive: `added` `removed` `use` `neighbor` `random_tick` `scheduled_tick` `entity_inside` `placed_by` `harvested` |
+| `hooks` | `[]` | Hooks to receive: `added` `removed` `use` `neighbor` `random_tick` `scheduled_tick` `entity_inside` `placed_by` `harvested` `caught_fire` (burned away by fire — the cell is already fire/air) |
+| `fire_spread`·`flammability` | 0 · 0 | Vanilla fire properties (BlockFire setFireInfo: planks 5·20, TNT 15·100). 0..300. 0·0 means it doesn't burn. Fire placed next to lava treats flammability > 0 as burnable |
 | `power_source` | false | A redstone power source |
 | `comparator` | false | Provides a comparator value via `comparator_out` |
 | `tile` | false | Uses a tile entity (`te_set`·`te_sync`) |
 | `inventory` | none | A machine with slots (together with `tile: true`). See [gui.md](gui.md) |
 
-Unknown values make registration fail. This table was taken from `docs/en/spec/mods-v5.md`; if the source differs, the source is right.
+If you put an unknown **value** in a field (`"sound":"moon"`, an out-of-range number …), registration fails. But a **field name** not in the table is silently ignored without an error — a typo in a field name (`"ligth"`) is caught nowhere: not by the build, `mod check` or registration, so match the table above letter by letter. This table was taken from `docs/en/spec/mods-v5.md`; if the source differs, the source is right.
+
+**The display name is `"display"`** (1..64 characters, the same key as `display` of an item's `item_def`). The block and its block item (inventory, tooltip, creative search) show this name; without it the registration name `modid:name` (e.g. `my_block:glow_block`) is shown as is. The block item is created by the block registration, so issuing an `item_def` with the same name collides and is rejected — always give the block name through `display` of `block_def`. `item_display` is not a name but the **model transform** of the block item held in hand or in a GUI (vanilla ItemCameraTransforms).
+
+Order in which the name is decided (the same path as vanilla 1.8.9 `StatCollector`/`LanguageMap`; example `mods-examples/names_demo`):
+1. The translation key in the resource pack's language file — blocks `tile.<modid>:<name>.name`, items `item.<modid>:<name>.name`
+2. `"display"` in the definition JSON
+3. The registration name `modid:name`
+
+**Per-language names** come from resource packs. As in vanilla 1.8.9, `assets/<any namespace>/lang/<language>.lang` is read from every namespace (`assets/minecraft/lang/ko_KR.lang`, `assets/my_block/lang/en_US.lang` …). File names keep their case (`ko_KR.lang`, `en_US.lang`), one `key=value` per line. en_US is read first and the selected language overrides it; packs higher in the list override lower ones. The 1.8.9 version does not read `.json` lang files (the 1.12.2 version uses lowercase `ko_kr.lang`, the 1.16.5 version `ko_kr.json`). There is no way yet for a mod wasm to ship its own lang file.
+
+```
+# resourcepack/assets/my_block/lang/ko_KR.lang
+tile.my_block:glow_block.name=빛나는 블록
+item.my_block:charm.name=부적
+```
+
+Vanilla block names are overridden the same way. But the keys are the vanilla ones — the stone item is `tile.stone.stone.name` (stone variants use `tile.stone.<variant>.name` for each kind); `tile.stone.name` is not the stone item's name.
+
+## Making it craftable
+
+For blocks too, just append `.recipes(&[…])` to the same table. The result name is `modid:blockname`. The recipe fields (`shaped`, `shapeless`, `smelting`) are the same as in "Recipes" in [items.md](items.md).
+
+<!-- snip:block_recipe -->
+```rust
+#![no_std]
+use mc189_mod_sdk::prelude::*;
+
+// 1 stone + 4 glowstone dust (cross) → 1 moonlight stone. Without hooks you don't need block_hook or the server group either
+const CONTENT: Content = Content::new()
+    .blocks(&[Block::new("moon_stone", r#"{"light":12,"hardness":1.5,"tool":"pickaxe","harvest_level":0}"#).cube("moon_stone.png")])
+    .recipes(&[r#"{"type":"shaped","pattern":[" G ","GSG"," G "],"key":{"G":"minecraft:glowstone_dust","S":"minecraft:stone"},"result":{"item":"moon_block:moon_stone","count":1}}"#]);
+
+veil_mod! {
+    id: "moon_block",
+    name: "Moonlight Stone",
+    version: "1.0.0",
+    groups: ["base", "content"],
+    res: ["moon_stone.png" => include_bytes!("moon_stone.png")],
+    content: CONTENT,
+}
+```
+
+Whether the recipe was registered shows in the server log `[isrv] v5 아이템 0 개 … · 조합법 1` (v5 items 0 … · recipes 1). Lines whose names can't be found are logged and dropped.
 
 ## Hooks
 
@@ -124,11 +167,9 @@ There is a time budget. The server gives each mod about 2 ms per tick. Exceeding
 <!-- snip:block_min -->
 ```rust
 #![no_std]
-
+use mc189_mod_sdk::prelude::*;
 use mc189_mod_sdk::srvblock::{self, ev, Hook};
-use mc189_mod_sdk::{block, mc189_mod_v5, mc189_res, reg};
-
-mc189_res!("lamp.png" => include_bytes!("lamp.png"));
+use mc189_mod_sdk::block;
 
 const LAMP: &str = r#"{"name":"moon_lamp","light":15,"hardness":0.3,"tool":"pickaxe","sound":"glass","hooks":["use"],"drops":[{"item":"self"}],"fallback":"minecraft:glowstone"}"#;
 
@@ -149,17 +190,18 @@ fn on_block(h: &Hook) -> i32 {
     0
 }
 
-mc189_mod_v5!(
-    id = "moon_lamp",
-    name = "Moon Lamp",
-    version = "1.0.0",
-    description = "A glowing block that plays a sound on right-click",
-    authors = ["me"],
-    groups = ["base", "content", "server"],
-    common = common,
-    client = client,
-    block_hook = on_block,
-);
+veil_mod! {
+    id: "moon_lamp",
+    name: "Moon Lamp",
+    version: "1.0.0",
+    description: "A glowing block that makes a sound on right-click",
+    authors: ["me"],
+    groups: ["base", "content", "server"],
+    common: common,
+    client: client,
+    block_hook: on_block,
+    res: ["lamp.png" => include_bytes!("lamp.png")],
+}
 ```
 
 
@@ -184,9 +226,9 @@ fn client() {
 
 - **Connection drops with "mod version differs from the server"**: the client and server wasm differ (sha256), or `common` produced different results on each side. Check whether `common` contains any `if`.
 - **Link rejected (`... 은 그룹 ... 인데 매니페스트 groups 에 없다`: "… is in group … but not in the manifest's groups")**: add `content`/`server` to `groups`.
-- **Block visuals don't render correctly**: you didn't call `block::model` on the client, or the texture name differs from the `mc189_res!` name. Names allow only `[a-z0-9_./-]`; uppercase, Hangul, and `..` are not allowed.
+- **The block texture doesn't show properly**: `block::model` wasn't called on the client, or the texture name differs from the resource bundle (`res:` field) name. Names may only use `[a-z0-9_./-]`; uppercase, Hangul and `..` are not allowed.
 - **Where to get textures**: only use PNGs you drew yourself (see the prohibitions in [faq.md](../faq.md)). 16×16 is sufficient.
-- **Hook not called / called on the wrong block**: check that the event name is listed in `hooks` and that `block_hook = …` is passed to the macro. Also see the pitfall above about block and item IDs being counted together when both are registered.
-- **Doesn't work in single-player**: v5 mods only run on the isrv. Whether single-player runs with a built-in isrv could not be confirmed in this document (unverified).
+- **The hook isn't called / is called for the wrong block**: check that the event name is in `hooks` and that the `block_hook: …` field is in `veil_mod!`. Also the trap above: when you register blocks and items together, the numbers are counted together.
+- **It doesn't work in single player**: Veil v5 mods run only on Umbra. Single player defaults to the built-in Umbra (log `[isrv] v5 모드 N 개: …`). If you chose Java single player with the environment variable `MC189RS_SERVER_KIND=vanilla` or `paper`, v5 mods are off and the log shows "Veil v5 모드 … 는 Umbra 싱글에서만 돈다" (Veil v5 mod … runs only in Umbra single player).
 
 Reference examples: `reg_empty` (name only), `blocks_basic` (appearance·collision), `blocks_logic` (hooks·tiles·redstone), `moon_furnace` (machine with slots), `p4_generator`.

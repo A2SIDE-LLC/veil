@@ -8,13 +8,13 @@
 |---|---|---|
 | バニラのパーティクル（炎・ハート・魔法…） | `fx::particles`, `fx::particle1`, `fx::particle_tinted` | 4 |
 | バニラのサウンドを 1 回（自分にのみ） | `ctl::sound("random.orb", volume, pitch)` | 2 |
-| 自分のサウンドファイル（.ogg） | `mc189_res!` で登録し `fx::sound_at` · `fx::sound_ui` | 4 |
+| 自分のサウンドファイル（.ogg） | リソースバンドル（`res:` 欄）に入れて `fx::sound_at`・`fx::sound_ui` | 4 |
 | ビーム・剣の軌跡 | `fx::beam_line`, `fx::Trail` | 4 |
 | 画面のフラッシュ・揺れ | `fx::tint`, `fx::camera_shake` | 4 |
 | ブルーム・ビネット・カラーグレーディング・霧・動的ライティング | `render::set_pass`·`set_uniform`·`light` | 4 |
 | サーバーが鳴らすサウンド・エンティティに追従するループ音 | `body::sound`（サーバー）, `sound::loop_on`（クライアント） | 7 |
 
-`fx` と `render` は `abi = 4` です。`groups` を書いていない abi 4 のモッドは `fx`·`render` を暗黙に使います。`groups` を書いた時点で、使うグループを **すべて** 書く必要があります（`fx`, `render`）。
+`fx` と `render` は版 4 です（`veil_mod!` に `main` だけを置けば 4）。`groups` を書かない版 4 のモッドは `fx`・`render` を暗黙に使います。`groups` を書いた時点で、使うグループを**すべて**書く必要があります（`fx`、`render`）。
 
 ## 最小例
 
@@ -23,10 +23,8 @@
 <!-- snip:fx_min -->
 ```rust
 #![no_std]
-extern crate alloc;
-
+use mc189_mod_sdk::prelude::*;
 use mc189_mod_sdk::v4::{Argb, Vec3};
-use mc189_mod_sdk::{ctl, fx, keys, mc189_mod, player, sub, subscribe, Mod};
 
 struct Burst {
     key: keys::KeyId,
@@ -54,8 +52,14 @@ impl Mod for Burst {
     }
 }
 
-mc189_mod!(Burst, abi = 4, id = "burst", name = "ドン", version = "1.0.0",
-           description = "キー1回でパーティクルとサウンド", authors = ["me"]);
+veil_mod! {
+    id: "burst",
+    name: "ポン",
+    version: "1.0.0",
+    description: "キー 1 回でパーティクルと音",
+    authors: ["me"],
+    main: Burst,
+}
 ```
 
 パーティクル名はバニラの S2A の名前です（`flame` `crit` `magicCrit` `reddust` `spell` `portal` `heart` …）。`count == 1` なら `vel` が速度であり、複数なら `vel` は拡散（ガウス半径）、`speed` が速度の大きさになります。バニラと同じく 16 ブロック以遠、または「パーティクル：最小」設定の場合は描画されません。
@@ -64,7 +68,7 @@ mc189_mod!(Burst, abi = 4, id = "burst", name = "ドン", version = "1.0.0",
 
 ## 自作サウンドファイル
 
-`.ogg` は自作したもののみ使用します（[faq.md](../faq.md)）。モッド内に `mc189_res!` で組み込み、名前で呼び出します。
+`.ogg` は自作のものだけを使います（[faq.md](../faq.md)）。モッドの中にリソースバンドルとして入れ（`veil_mod!` の `res: ["zap.ogg" => include_bytes!("zap.ogg")]`、旧方式は下のように `mc189_res!`）、名前で呼びます。
 
 <!-- src:mods-examples/fx_spell/src/lib.rs -->
 ```rust
@@ -81,7 +85,7 @@ mc189_mod_sdk::mc189_res!("zap.ogg" => include_bytes!("zap.ogg"));
         let _ = fx::particles("flame", at, [0.15, 0.6, 0.15], 24, 0.02);
 ```
 
-ボリュームは 0..1、ピッチは 0.5..2 にクリップされます。バンドルの上限は 8 MiB、エントリ 512 個、名前 64 文字までです（`mc189_res!` はモッドごとに 1 回だけ使用します）。
+音量は 0..1、ピッチは 0.5..2 に丸められます。バンドルの上限は 8 MiB、項目 512 個、名前 64 文字までです（リソースバンドルはモッドごとに 1 回 — `res:` 欄か `mc189_res!` のどちらか一方だけ）。
 
 `no_std` では `f64::sin`・`cos` がありません。ループ・螺旋状の図形は `fx_spell` の例のように自前で近似するか、`pose::sin`・`pose::cos`（f32）を使います。
 
@@ -114,13 +118,13 @@ mc189_mod_sdk::mc189_res!("zap.ogg" => include_bytes!("zap.ogg"));
 
 ## abi 7 のサウンド（v5 の雛形）
 
-`mc_sound`（クライアント）と `body::sound`（サーバー）は `mc_abi() == 7` のモッドでのみリンクされます。この版は `mc189_mod_v5!(abi = 7, …)` でのみ作成できます（`mc189_mod!` は abi 7 を受け付けません）。サウンド名はモッドバンドルの `.ogg` 名で、ループは `sound::loop_on(name, eid, volume, pitch)` で開始され、`Loop::stop()` で停止するまで再生されます。毎フレーム呼び直す必要はありません。サンプルは `mods-examples/rtm` です。この行のコードは本ドキュメントでコンパイル確認できていません（未確認）。
+`mc_sound`（クライアント）と `body::sound`（サーバー）は `mc_abi() == 7` のモッドでのみリンクされます。この版は `veil_mod!` に `abi: 7` を書いて作ります（旧方式では `mc189_mod_v5!(abi = 7, …)` だけが使え、`mc189_mod!` は abi 7 を受け付けません）。マクロは関数本体を見られないので、7 を自動では選びません。サウンド名はモッドのバンドル内の `.ogg` の名前で、ループは `sound::loop_on(名前, eid, 音量, ピッチ)` で始まり、`Loop::stop()` で止めるまで鳴り続けます。毎フレーム呼び直す必要はありません。サンプルは `mods-examples/rtm`。この行のコードはこのドキュメントではコンパイル確認できていません（未確認）。
 
 ## よくあるつまずき
 
-- **abi 3 以下のモッドで `fx` を使うとロードが拒否される**:`abi = 4` に上げます。
+- **版 3 以下のモッドで `fx` を使うとロードが拒否される**：`veil_mod!` なら `abi:` 欄を消します（4 を選びます）。旧方式なら `abi = 4`。
 - **パーティクルが見えない**:16 ブロックより遠いか、パーティクル設定が「最小」です。座標が自分の位置（`player()`）と同じ単位（ブロック）かも確認します。
-- **音が鳴らない**:`ctl::sound` はバニラのサウンド名（`random.orb` など）です。独自の .ogg は `fx::sound_at` です。拡張子まで `mc189_res!` 名と一致している必要があります。
+- **音が鳴らない**：`ctl::sound` はバニラのサウンド名（`random.orb` など）です。自分の .ogg は `fx::sound_at` です。拡張子までリソースバンドルの名前と一致している必要があります。
 - **Err が続く**:毎秒の上限を超えました。毎フレーム多く発生させず、ティック単位で減らします。
 
 参考になるサンプル：`fx_spell`、`fx_trail`、`render_glow`。

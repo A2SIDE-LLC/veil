@@ -16,6 +16,8 @@ mc189 mod dev
 rustup target add wasm32-unknown-unknown
 ```
 
+**`mc189` コマンドがない場合**：`mod` コマンドは非公開のクライアント（ゲームの実行ファイル）に入っています。このリポジトリだけで作業するときは、リポジトリ README の「ビルド」のように `cargo` と `tools/*.sh` を使います。ランチャーがダウンロードしたゲームファイルに `mod` コマンドが入っているかは確認できていません（未確認）。
+
 ## 1. 新しいモッドを作る
 
 ```
@@ -25,9 +27,9 @@ mc189 mod new my_item  --template item     # アイテム
 mc189 mod new my_srv   --template server   # サーバーコマンド・イベント
 ```
 
-名前がそのままクレート名およびモッド id になります（`[a-z0-9_]{1,32}`, 数字で始めない）。オプションは `--dir 親フォルダー`, `--sdk SDKフォルダー`, `--author 名前`。SDK は `--sdk` > 環境変数 `MC189_MOD_SDK` > 現在のフォルダーまたは実行ファイルのフォルダーから上方向に探した `mods-sdk/` の順で探します。見つからない場合は `mc189-mod-sdk = "0.5.0"` と記述して警告しますが、crates.io にはまだ公開されていないため、`--sdk` でリポジトリの `mods-sdk` を指してください。
+名前がそのままクレート名であり、モッド id です（`[a-z0-9_]{1,32}`、数字で始まらない）。オプションは `--dir 親フォルダー`、`--sdk SDKフォルダー`、`--author 名前`。SDK は `--sdk` > 環境変数 `MC189_MOD_SDK` > 現在のフォルダーまたは実行ファイルのフォルダーから上にたどって見つけた `mods-sdk/` の順で探します。見つからなければ `mc189-mod-sdk = "0.5.2"` と書いて警告しますが、まだ crates.io に公開されていないので、`--sdk` でリポジトリの `mods-sdk` を指定します。
 
-| テンプレート | 生成されるもの | ABI |
+| テンプレート | 作ってくれるもの | Veil の版 |
 |---|---|---|
 | `hud` | キーで切り替える FPS カード、型付き設定テーブル、HUD 配置パーツ | 4 |
 | `block` | 右クリックで音が鳴る光るブロック（仮の画像 `assets/glow.png`） | 5 |
@@ -82,20 +84,13 @@ target = "wasm32-unknown-unknown"
 //! my hud — HUD モッドの雛形 (`mc189 mod new --template hud`)。
 //! 編集して `mc189 mod dev` を起動しておけば、保存のたびにビルド・インストールされ、ゲームが即座に再読み込みします。
 #![no_std]
-extern crate alloc;
-
-use alloc::format;
-use mc189_mod_sdk::settings::{Category, Check, Color, Icon, Slider, Table};
-use mc189_mod_sdk::{client, hud, keys, mc189_hud_parts, mc189_mod, mc189_settings, sub, subscribe, ui2, Mod};
+use mc189_mod_sdk::prelude::*;
 
 // ---- ハブ設定（コンパイル時に検証されるテーブル — キーを定数として読むためタイポがない）
 const SHOW: Check = Check::new("show", "表示", true);
 const COLOR: Color = Color::new("color", "文字色", 0xFFFFFF).tab(1);
 const ALPHA: Slider = Slider::new("bg_alpha", "背景の濃さ", 0.0, 100.0, 5.0, 55.0).unit("%").tab(1);
 const SETTINGS: Table = Table::new(Category::Hud, Icon::Gauge).tabs(&["一般", "外観"]).items(&[SHOW.item(), COLOR.item(), ALPHA.item()]);
-mc189_settings!(SETTINGS);
-// ---- HUD 配置エディターに表示されるパーツ
-mc189_hud_parts!("main" = "my hud");
 
 struct M {
     key: keys::KeyId,
@@ -129,13 +124,27 @@ impl Mod for M {
     }
 }
 
-mc189_mod!(M, abi = 4, id = "my_hud", name = "my hud", version = "0.1.0", description = "my hud", authors = ["me"], groups = ["base", "ui"]);
+// 版(abi)はマクロが選ぶ(main だけなら 4)。ui2 を使うので groups に "ui"
+veil_mod! {
+    id: "my_hud",
+    name: "my hud",
+    version: "0.1.0",
+    description: "my hud",
+    authors: ["me"],
+    main: M,
+    groups: ["base", "ui"],
+    settings: SETTINGS,
+    hud_parts: ["main" = "my hud"],
+}
 ```
 
-- `#![no_std]` + `extern crate alloc;`：モッドは標準ライブラリなしで動作します。`format!` などは `use alloc::format;` で取り込みます（[faq.md](faq.md)）。
-- `mc189_settings!(SETTINGS)` はハブ設定画面のテーブルです。コンパイル時に検証され、同じ定数で値を読み取ります（[guides/settings.md](guides/settings.md)）。
-- `mc189_hud_parts!` は HUD 配置エディターで移動できるパーツです（[guides/hud.md](guides/hud.md)）。
+- `#![no_std]` ＋ `use mc189_mod_sdk::prelude::*;`：モッドは標準ライブラリなしで動きます。`prelude` が `format!`・`String`・`Vec`・`vec!` と、よく使う SDK の名前（`Mod`・`hud`・`keys`・`ui2`・`Check` …）をまとめて提供します（[faq.md](faq.md)）。
+- `veil_mod! { … }` がモッド宣言のすべてです。`main: M` がクライアント本体、`settings:` がハブの設定表、`hud_parts:` が HUD 配置エディターのパーツ。欄の順番は自由です。
+- 版（`mc_abi`）は書いていません。`main` だけなので、マクロが 4 を選びます（[abi.md](abi.md)「版はマクロが選ぶ」）。
+- 設定表はコンパイル時に検査され、同じ定数で値を読みます（`SHOW.get()`、[guides/settings.md](guides/settings.md)）。
 - モッド情報の文字列には `"` や `\` を入れないでください。JSON にそのまま挿入されます。
+
+ブロック・アイテム・サーバーの雛形（`--template block|item|server`）も同じ `veil_mod!` です。`content:`・`block_hook:`・`server_init:` のような欄を書くと版 5（クライアント＋サーバーで 1 つの wasm）になります。
 
 ## 2. 開発ループ：`mc189 mod dev`
 
@@ -151,7 +160,10 @@ mc189 mod dev
 ```
 mc189 mod build              # ビルド + 検査
 mc189 mod install            # ビルド + 検査 + モッドフォルダーへのインストール
+mc189 mod check ファイル.wasm     # できあがった wasm を検査だけ
 ```
+
+`mod build` が「検査通過」と言っても、見ているのは**コンパイルと形の検査まで**です。ブロック定義 JSON の欄名のタイプミスや、時間・方向の計算などは、ゲームで動かしてみないと分かりません。
 
 モッドフォルダーは、次のうち最初に当てはまる場所です。
 
@@ -165,6 +177,7 @@ mc189 mod install            # ビルド + 検査 + モッドフォルダーへ�
 2. リストでモッドが有効になっているか確認します。読み込みに失敗した場合は赤い文字で理由が表示されます。
 3. ホットリロードがオフの場合は「再読み込み」を押します（フォルダーの変化は 1 秒ごとに検出され、黄色い「変更されたモッドあり」が表示されます）。再読み込みするとすべてのモッドが `shutdown` の後 `init` からやり直します。
 4. 操作設定の「モッド」カテゴリーでモッドが登録したキーを変更できます。
+5. **HUD が見えないときは、まず F3 を閉じます。** モッドの HUD も HUD 配置の「F3 を開くと非表示」が既定でオンなので、F3 デバッグ画面が開いている間は描画されません（[guides/hud.md](guides/hud.md)）。
 
 ログは `log("…")` で出力でき、ターミナルからゲームを起動した場合は `[mod:my_hud]` 接頭辞付きで stderr に出ます。モッドがクラッシュした場合は原因が通知に表示されます（[faq.md](faq.md) の「パニック通知の読み方」）。
 

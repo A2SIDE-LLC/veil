@@ -17,15 +17,13 @@
 
 - 現在のホストは `mode::VANILLA`（0）のみ受け付けます（ソース `src/mods/host.rs` の `camera_set` を確認）。`FOLLOW`・`SEAT` は -1 を返します。
 - **毎フレーム呼び直さないと維持されません。** 呼ばなかったフレームはバニラカメラになります。そのため `hud` ではなく `world(partial)`（`sub::WORLD`）で呼びます。ホストは `mc_world` の直前にカメラを消去します。
-- オフセットはレンダー行列に適用されます。`shake` はホストが値を保存するだけで、まだレンダーには使用しません（`docs/mods.md` の 6.7 時点のもので、この文書では再確認できていません）。画面の揺れが必要な場合は `fx::camera_shake(strength, ticks)` を使ってください（[effects.md](effects.md)）。
+- オフセットはレンダー行列に適用されます。`shake` はホストが値を保存するだけで、まだレンダーには使っていません（`docs/ja/spec/mods-overview.md` の 6.7 に基づく。このドキュメントでは再確認できていません）。画面の揺れが必要なら `fx::camera_shake(strength, ticks)` を使います（[effects.md](effects.md)）。
 
 <!-- snip:cam_min -->
 ```rust
 #![no_std]
-extern crate alloc;
-
+use mc189_mod_sdk::prelude::*;
 use mc189_mod_sdk::cam::{self, mode};
-use mc189_mod_sdk::{mc189_mod, sub, subscribe, Mod};
 
 struct Lift;
 
@@ -42,8 +40,14 @@ impl Mod for Lift {
     }
 }
 
-mc189_mod!(Lift, abi = 3, id = "cam_lift", name = "カメラ持ち上げ", version = "1.0.0",
-           description = "描画カメラを少し持ち上げる", authors = ["me"]);
+veil_mod! {
+    id: "cam_lift",
+    name: "カメラ持ち上げ",
+    version: "1.0.0",
+    description: "描画カメラを少し持ち上げる",
+    authors: ["me"],
+    main: Lift,
+}
 ```
 
 ## ループサウンド

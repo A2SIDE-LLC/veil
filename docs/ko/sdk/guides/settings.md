@@ -2,13 +2,24 @@
 
 모드 설정을 사용자가 고치게 하는 방법이 세 가지다. 뭘 쓸지는 아래 순서로 고르면 된다.
 
-1. **허브 설정 표** (`settings::Table` + `mc189_settings!`): 체크·슬라이더·색 고르기 정도면 이것이다. 항목을 상수로 적으면 게임의 「모드」 설정이 화면을 만들어 준다. 코드가 거의 없고 컴파일 때 검사된다. JSON 글로 적는 옛 방식도 그대로 된다.
+1. **허브 설정 표** (`settings::Table` + `veil_mod!` 의 `settings:` 칸): 체크·슬라이더·색 고르기 정도면 이것이다. 항목을 상수로 적으면 게임의 「모드」 설정이 화면을 만들어 준다. 코드가 거의 없고 컴파일 때 검사된다. JSON 글로 적는 옛 방식도 그대로 된다 (아래 「옛 방식」).
 2. **내가 그리는 설정 화면** (`ui::open` + `ScreenDraw`): 허브 표로 안 되는 모양일 때.
-3. 둘 다 값은 `config::get`/`config::set` 으로 읽고 쓴다.
+3. 화면에 안 보이는 내 값(마지막 위치·횟수 같은 것)은 `config` 도우미로 읽고 쓴다.
+
+**기본 길은 1번 표다.** 표의 상수(`SHOW.get()`)로 읽으면 타입이 맞고 기본값이 한 곳에 있다. 문자열을 직접 파싱할 일이 없다.
 
 ## 값 읽고 쓰기: `config`
 
-`config::get("키")` 는 `Option<String>`, `config::set("키", "값")` 은 저장이다. 값은 전부 **문자열**이고, 한 값은 1024 바이트까지다. 파일은 모드 폴더의 `<id>.json` 이고, 종료·모드 끄기·다시 불러오기 때 저장된다. 숫자·불리언은 직접 파싱한다.
+값은 설정 파일(모드 폴더의 `<id>.json`)에 **문자열**로 남는다. 꼴은 `{"show":"0","tz":"9"}` 처럼 평평한 「키 → 글」 표이고, 한 번도 안 바꾼 값은 파일에 없다(파일 자체가 없을 수도 있다). 게임을 끈 채로 이 파일을 고쳐 두면 다음 실행에 그 값으로 읽힌다 — 허브를 열지 않고 설정을 시험할 때 쓴다. 한 값은 1024 바이트까지이고, 종료·모드 끄기·다시 불러오기 때 저장된다. 표 밖의 값은 타입 있는 도우미로 읽는다 — 없거나 못 읽으면 준 기본값이다.
+
+| 읽기 | 쓰기 | 받는 글 |
+|---|---|---|
+| `config::get_bool("키", 기본)` | `config::set_bool("키", bool)` | `"1"`·`"true"`·`"on"`·`"yes"` / `"0"`·`"false"`·`"off"`·`"no"` |
+| `config::get_i32("키", 기본)` · `get_u32` | `config::set_i32("키", n)` | 정수 글 |
+| `config::get_f32("키", 기본)` | `config::set("키", &format!("{v}"))` | 실수 글 (유한한 값만) |
+| `config::get_color("키", 기본)` | `config::set("키", "#rrggbb")` | `"#rrggbb"`·`"rrggbb"`·`"0xrrggbb"` → `0xRRGGBB`, 8자리면 `0xAARRGGBB` |
+| `config::get_or("키", "기본")` | `config::set("키", "값")` | 글 그대로 |
+| `config::get("키") -> Option<String>` | | 날 글 (옛 방식) |
 
 ## 허브 설정 표: `settings::Table`
 
@@ -17,11 +28,7 @@
 <!-- snip:settings_table -->
 ```rust
 #![no_std]
-extern crate alloc;
-
-use alloc::format;
-use mc189_mod_sdk::settings::{Category, Check, Choice, Color, Icon, Slider, Table};
-use mc189_mod_sdk::{client, hud, mc189_mod, mc189_settings, sub, subscribe, Mod};
+use mc189_mod_sdk::prelude::*;
 
 const SHOW: Check = Check::new("show", "FPS 표시", true);
 const COLOR: Color = Color::new("color", "글자 색", 0xFFFFFF).tab(1);
@@ -32,7 +39,6 @@ const CORNER: Choice = Choice::new("corner", "자리", &[("tl", "왼쪽 위"), (
 const SETTINGS: Table = Table::new(Category::Hud, Icon::Gauge)
     .tabs(&["일반", "모양"])
     .items(&[SHOW.item(), CORNER.item(), COLOR.item(), SHADOW.item(), SIZE.item()]);
-mc189_settings!(SETTINGS);
 
 struct Fps;
 
@@ -54,8 +60,16 @@ impl Mod for Fps {
     }
 }
 
-mc189_mod!(Fps, abi = 4, id = "fps_tbl", name = "FPS 표 설정", version = "1.0.0",
-           description = "settings::Table 예제", authors = ["me"], groups = ["base", "ui"]);
+veil_mod! {
+    id: "fps_tbl",
+    name: "FPS 표 설정",
+    version: "1.0.0",
+    description: "settings::Table 예제",
+    authors: ["me"],
+    main: Fps,
+    settings: SETTINGS,
+    groups: ["base", "ui"],
+}
 ```
 
 - 항목 상수는 `.tab(번호)` (안쪽 탭, `Table::tabs` 목록의 번호) 와 `.tip("도움말")` 을 달 수 있다. 상수가 `const` 라서 `SHOW.item()` 도 const 로 표에 들어간다.
@@ -83,32 +97,16 @@ mc189_mod!(Fps, abi = 4, id = "fps_tbl", name = "FPS 표 설정", version = "1.0
 
 ## 옛 방식: JSON 글
 
-`mc189_settings!` 에 JSON 글을 그대로 적을 수도 있다 (예전 모드는 전부 이 꼴이고 지금도 된다). 글자(literal)를 주면 JSON 으로, 상수 경로를 주면 위의 표로 받는다. 오타는 게임이 읽을 때에야 알 수 있다.
+`settings:` 칸(옛 길 `mc189_settings!`)에 JSON 글을 그대로 적을 수도 있다 (예전 모드는 전부 이 꼴이고 지금도 된다). 글자(literal)를 주면 JSON 으로, 상수 경로를 주면 위의 표로 받는다. 오타는 게임이 읽을 때에야 알 수 있다.
 
  값 칸이 `"#` 를 담으면(색 기본값) 문자열을 `r##"…"##` 로 감싼다. raw 문자열 안에서는 따옴표를 `\"` 로 쓰지 않는다. 그대로 JSON 이 들어간다.
 
 <!-- snip:settings_cfg -->
 ```rust
 #![no_std]
-extern crate alloc;
-
-use alloc::format;
-use mc189_mod_sdk::{client, config, hud, mc189_mod, mc189_settings, sub, subscribe, Mod};
+use mc189_mod_sdk::prelude::*;
 
 struct Fps;
-
-/// "1" 또는 "true" 이면 켜짐. 값이 없으면 기본값 `d`.
-fn on(k: &str, d: bool) -> bool {
-    config::get(k).map(|s| s.trim() == "1" || s.trim() == "true").unwrap_or(d)
-}
-
-/// "#rrggbb" → 0xFFrrggbb
-fn color(k: &str, d: u32) -> u32 {
-    config::get(k)
-        .and_then(|s| u32::from_str_radix(s.trim().trim_start_matches('#'), 16).ok())
-        .map(|c| 0xFF00_0000 | (c & 0xFF_FFFF))
-        .unwrap_or(d)
-}
 
 impl Mod for Fps {
     fn init() -> Self {
@@ -118,20 +116,27 @@ impl Mod for Fps {
 
     // 설정은 hud 에서 읽는다. 사용자가 바꾸면 바로 반영된다 (init 에서 한 번만 읽으면 다음 실행부터 보인다).
     fn hud(&mut self, _partial: f32, _gw: u32, _gh: u32) {
-        if on("show", true) {
-            hud::text(2.0, 2.0, color("color", 0xFFFF_FFFF), on("shadow", true), &format!("FPS: {}", client().fps));
+        // JSON 표는 키를 글로 적으니 읽을 때도 글 키다 — 타입은 config 도우미가 맞춘다
+        if config::get_bool("show", true) {
+            let rgb = config::get_color("color", 0xFF_FFFF);
+            hud::text(2.0, 2.0, 0xFF00_0000 | rgb, config::get_bool("shadow", true), &format!("FPS: {}", client().fps));
         }
     }
 }
 
-mc189_settings!(r##"{"category":"hud","icon":"gauge","items":[
+veil_mod! {
+    id: "fps_cfg",
+    name: "FPS 설정",
+    version: "1.0.0",
+    description: "허브 설정 표 예제",
+    authors: ["me"],
+    main: Fps,
+    settings: r##"{"category":"hud","icon":"gauge","items":[
 {"key":"show","name":"FPS 표시","type":"check","default":"1"},
 {"key":"color","name":"글자 색","type":"color","default":"#ffffff"},
 {"key":"shadow","name":"글자 그림자","type":"check","default":"1"}
-]}"##);
-
-mc189_mod!(Fps, id = "fps_cfg", name = "FPS 설정", version = "1.0.0",
-           description = "허브 설정 표 예제", authors = ["me"]);
+]}"##,
+}
 ```
 
 JSON 의 칸:
@@ -196,7 +201,7 @@ JSON 의 칸:
     }
 ```
 
-이 모드는 `abi = 2` 다 (`ui`·`hud::text` 는 v2). 그림만 예쁘게 그리고 싶으면 `ScreenDraw` 안에서 `ui2` 를 쓴다 ([gui.md](gui.md), 예제 `ui_showcase`).
+이 모드는 판 2 이상이다 (`ui` 는 v2, `veil_mod!` 기본 4). 그림만 예쁘게 그리고 싶으면 `ScreenDraw` 안에서 `ui2` 를 쓴다 ([gui.md](gui.md), 예제 `ui_showcase`).
 
 ## 자주 막히는 것
 

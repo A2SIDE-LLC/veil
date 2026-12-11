@@ -4,9 +4,9 @@ Mods can open three kinds of windows. First, pick which one you need.
 
 | What you want to do | Method | Mod template |
 |---|---|---|
-| A **screen the user opens** (settings, lists, panels) | Mod screen `ui::open` + `ScreenDraw` | `mc189_mod!` |
-| A **machine GUI opened by right-clicking a block** (slots, progress bar) | `inventory` + `gui` in the block definition | `mc189_mod_v5!` |
-| Drawing a server-defined window (our custom server content) | `WindowKinds` in `gesshoku:content` | `mc189_mod!` abi 3 |
+| **Your own screen** the user opens (settings, lists, panels) | Mod screen `ui::open` + `ScreenDraw` | `main` of `veil_mod!` |
+| **A machine window that opens when you right-click a block** (slots, progress bars) | `inventory` + `gui` in the block definition | `content` and `container_hook` of `veil_mod!` (version 5) |
+| Drawing a window defined by the server (content for our own servers) | `WindowKinds` of `gesshoku:content` | `main` of `veil_mod!` (version 3 or higher) |
 
 ## 1. Mod Screens
 
@@ -15,16 +15,14 @@ Mods can open three kinds of windows. First, pick which one you need.
 3. While open, `ScreenDraw` (every frame), `ScreenMouse`, and `ScreenKey` arrive. Esc closes it on the host side and you get `ScreenClose`. To close it yourself, use `ui::close()`.
 4. Draw inside `ScreenDraw` using `hud::*` or `ui2::*`. For vanilla-style buttons or sliders, use `ui::button` and `ui::slider` ([settings.md](settings.md)).
 
-The example below is a panel opened with the J key. Shadows and rounded cards come from `ui2`, so it requires `abi = 4` with `groups = ["base", "ui"]`.
+The example below is a panel opened with the J key. The shadow and rounded card come from `ui2`, so it needs version 4 (the `veil_mod!` default) and `groups: ["base", "ui"]`.
 
 <!-- snip:screen_ui2 -->
 ```rust
 #![no_std]
-extern crate alloc;
-
-use alloc::format;
+use mc189_mod_sdk::prelude::*;
 use mc189_mod_sdk::ui2::{self, Radii};
-use mc189_mod_sdk::{hud, keys, mc189_mod, sub, subscribe, ui, Event, Mod};
+use mc189_mod_sdk::ui;
 
 const SCREEN: u32 = 1;
 
@@ -64,8 +62,15 @@ impl Mod for Panel {
     }
 }
 
-mc189_mod!(Panel, abi = 4, id = "panel", name = "Panel", version = "1.0.0",
-           description = "A small panel opened with the J key", authors = ["me"], groups = ["base", "ui"]);
+veil_mod! {
+    id: "panel",
+    name: "Panel",
+    version: "1.0.0",
+    description: "A small panel opened with the J key",
+    authors: ["me"],
+    main: Panel,
+    groups: ["base", "ui"],
+}
 ```
 
 `ui2::hit` only makes sense inside mod screens. To see rounded boxes, shadows, blurs, clipped scroll lists, and animated toggles, open the `ui_showcase` example (open it with right Shift, scroll the list with the wheel).
@@ -87,7 +92,7 @@ Only the key slots are listed (taken from `docs/en/spec/mods-v6-container.md` §
 | `comparator` | Comparator value |
 | `gui` | Appearance for our client: `width`·`height`, `background` (PNG name), `slots` coordinates, `bars` (progress bars), `texts` (progress value text) |
 
-`container_hook = function` (`fn(&container::Hook) -> i32`) receives the events from `hooks`. In the hook, read and write slots via `mc189_mod_sdk::container` (`get`·`set`), set progress values (`prop`), and query the furnace recipe table and fuel time (`smelt`·`fuel`·`max_stack`). `"container"` must be in `groups`, and `"store"` as well to save world-wide state ([storage.md](storage.md)).
+`container_hook: function` (`fn(&container::Hook) -> i32`) receives the events in `hooks`. In the hook, use `mc189_mod_sdk::container` to read and write slots (`get`, `set`), set progress values (`prop`), and query the furnace table and fuel times (`smelt`, `fuel`, `max_stack`). `groups` must contain `"container"`, and also `"store"` if you want to save world-wide state ([storage.md](storage.md)).
 
 <!-- src:mods-examples/moon_furnace/src/lib.rs -->
 ```rust
@@ -114,7 +119,9 @@ mc189_mod_v5!(
 );
 ```
 
-If you want to draw extra text or shapes on top of the window background, attach `container_draw = function` (`fn(&container::Draw)`). It is called after the background and slots, before items, and can use `hud::*`. There is no example, so this line was not verified in code (unconfirmed).
+The excerpt above is the example as is, so it is in the old `mc189_mod_v5!` form. With `veil_mod!` you write the same thing with the `content:`, `container_hook: hook,` and `groups: [..]` fields.
+
+To draw extra text or shapes on top of the window background, plug in `container_draw: function` (`fn(&container::Draw)`). It is called after the background and slots and before the items, and you can use `hud::*`. There is no example, so this line was not checked in code (unverified).
 
 ## 3. Drawing a Server-Defined Window (v3)
 
@@ -123,7 +130,7 @@ When our dedicated server sends `WindowKinds` (slot coordinates, progress bars, 
 ## Common Pitfalls
 
 - **`ui::open` was called but nothing opens**: It was called outside player input handling (`tick`, `hud`). Call it from a key event or inside `OpenSettings`.
-- **`ui2` is rejected at link time**: Both `abi = 4` and `groups = [..., "ui"]` are required.
+- **`ui2` is refused at link time**: you need both version 4 or higher and `groups: [..., "ui"]` (`veil_mod!` picks version 4 by itself, so only check `groups`).
 - **The block window looks like a vanilla chest**: `gui` is for the Eklise client only. A vanilla client sees it as a vanilla chest window.
 - **The mod doesn't know a slot was clicked**: Slot clicks are handled by the host as if vanilla. The mod observes the result via the `CHANGED` hook.
 

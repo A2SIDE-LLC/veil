@@ -1,4 +1,6 @@
-> **New documentation is at [`docs/en/sdk/`](../sdk/README.md).** This file is an old unified document written in edition history order (v1→v2→v3), and is missing v4 and later (server, blocks, UI, etc.). For new work or looking things up by task, see `docs/en/sdk/`; this file is kept as a reference under the criteria of Chapter 7, "Allowed and Forbidden."
+> **This is an old document.** New documentation is at [`docs/en/sdk/`](../sdk/README.md), and [`docs/en/sdk/rules.md`](../sdk/rules.md) is the reference for what is allowed and forbidden (old Chapter 7).
+> This file is an old unified document written in edition history order (v1→v2→v3), kept only as a record of low-level details such as import names and struct offsets. v4 and later (server, blocks, UI, etc.) are missing, and
+> the `mc189_mod!`·`extern crate alloc` form shown here is the **old way** (it still works, but for new mods use `veil_mod!` + `prelude` — [quickstart](../sdk/quickstart.md)).
 
 # Building mc189rs Mods (Guide for Mod Authors)
 
@@ -451,7 +453,7 @@ Functions:
 `skin_override(kind, tex) -> i32`
 
 - `kind` 0 = skin, 1 = cape. `tex` = `image_load` handle. If `tex = -1`, reverts to vanilla.
-- Changes **only your own player**. Both skins (kind 0) and capes (kind 1) are hooked into the host's player rendering. Capes are drawn with the same pose math as the vanilla LayerCape, and the cape selection order is **mod override > mark server `gesshoku:cosm` > cosmetics server (cosmo) > Mojang vanilla** (`entity::pick_cape`). If the game option's cape section (model section bit 0) is disabled or transparent, it is not drawn.
+- Changes **only your own player**. Both skins (kind 0) and capes (kind 1) are hooked into the host's player rendering. Capes are drawn with the same pose math as the vanilla LayerCape, and the cape selection order is **mod override > mark server `gesshoku:cosm` > operation server cosmetics > Mojang vanilla** (`entity::pick_cape`). If the game option's cape section (model section bit 0) is disabled or transparent, it is not drawn.
 - Cape image layout: if the aspect ratio is 22:17, the image is interpreted as containing only the cape region (the top-left 22×17 region of the vanilla 64×32 layout, or multiples thereof) and the UV is scaled up. Otherwise it is interpreted as the vanilla 64×32 layout (or multiples).
 - Size: like `image_load`, each image is at most 512×512. Skins received from the server must be multiples of 64 (64–512) with aspect ratio 1:1 or 2:1; capes must be 22k×17k (k=1–16) (B3 table §3). Whether the same rules are enforced for images passed directly to `skin_override` is not listed in the A3 table (unverified).
 - Returns 0 on success, -1 on failure.
@@ -581,7 +583,10 @@ A function exported by one mod is called by another mod. This happens inside the
 - The callee receives `Event::ModCall` (kind 17) and calls `modapi::reply`. The event body is `u16 caller length` · caller · `u16 name length` · name · data.
 - Event **18 `ModReply`** (no subscription bit, delivered only to the calling mod): `u32 ticket` (LE) · `u8 code` · reply data.
   - Numbering rule (compatible with protocol §7): a mod that imported `mod_reply` receives ModReply as 18, while a mod that only calls receives canonical 17. The SDK distinguishes ModCall/ModReply on 17 based on whether `modapi::export` has been called — a mod that exports functions but never uses `reply` should not call other mods.
-  - Codes: 0 success · 1 no such mod · 2 no such function · 3 cycle · 4 depth · 5 time budget · 6 too large · 7 failure.
+  - Codes: 0 success · 1 no such mod · 2 no such function · 3 cycle · 4 depth · 5 time budget · 6 too large · 7 failure · 8 outside permissions (`E_PERM` — the caller does not actually use the human-review groups or input functions the target uses; the missing groups are on the game log's `호출 거절` (call refused) line. docs/en/sdk/guides/modapi.md).
+- ---- bug22 ---- **Public functions**: functions listed in the target wasm's custom section `mc189-public` (JSON `{"public":["name",…]}`, SDK `mc189_public!`) skip the permission check (8). If the section is broken, nothing is public.
+  - While a public function runs (the target's `mc_call` or event 17 handling), if the target calls a human-review import, it **traps** at the host function entry (`HostTrace::host_gate`) without running the body → the target is turned off and the caller gets code 7. Blocked: every function of modules outside the auto-approved groups (base·fx·render·ui·store) (caps·content (including `mc_p4`)·server·container·gameplay·net, unknown modules), and `mc`'s INPUT_FLAGGED (`chat_send`·`channel_send`·`action`·`set_hold`·`freelook`·`stop_sprint`·`pos_set`·`wheel_grab`).
+  - If a public function calls another mod, the first caller stays in the chain and its permissions are checked too. There are no exceptions by mod id.
 - Limits: data **16 KiB** per call, call chain **4**, total **2 ms** per pump, **16 calls** per mod per pump. Calling a mod already in the chain is a cycle (3).
 - Calls are processed after the current callback finishes. Therefore **no reply arrives within the same callback.**
 - `mod_api_demo/provider`·`consumer` use this round trip. Call limits: 16 KiB data, chain 4, 2 ms pump, 16 calls per mod.
@@ -614,102 +619,8 @@ For the byte formats of the four channels (`gesshoku:content`·`veh`·`cosm`·`m
 
 ## 7. Permitted and Prohibited, and Why
 
-The principle of this project is: **do not create features that give a gameplay advantage.** What is prohibited is not "functions you must not call" but **functions that simply do not exist**. A wasm module that imports a missing function is refused by the game on load, and `tools/mods-check.sh` also reports it as a failure.
+This chapter moved to **[`docs/en/sdk/rules.md`](../sdk/rules.md)** (same content; that file is the reference). The launcher's AI guide (`read_guide topic=7`) attaches that file here at build time.
 
-### 7.1 Three Things That Will Never Exist
-
-**1. Sending arbitrary packets directly**
-
-- Why it doesn't exist: if position, attack, or window-click packets can be crafted at will, it becomes reach, blink (teleport), knockback immunity, or inventory-manipulation cheats. Anti-cheat on servers catches exactly these packets and **bans** the user. A user's account must not be banned because of a mod.
-- What exists instead:
-  - `chat_send`: a chat packet identical to one typed by a human, once per second.
-  - `action`: one action that goes through the same path as a vanilla key press.
-  - `channel_send`: only channels the server explicitly opens.
-- Receiving is possible via `packet_in`. It is read-only, so packets cannot be cancelled or tampered with.
-
-**2. Auto-clicking, aiming, and movement without real key presses**
-
-- Why it doesn't exist: autoclickers, aimbots, auto block placement, and auto potion use substitute for a human hand to gain an advantage. They are the archetypal cheats that servers detect via CPS and aim patterns and ban for.
-- What exists instead:
-  - `action` succeeds **exactly once per human key press**. A single key can trigger a macro like "select sword slot" or "pearl slot → throw", but repetition/automation is not possible.
-  - Attack, movement, and camera-rotation actions do not exist at all.
-  - `set_hold` (toggle sprint/sneak) is equivalent to a human holding a key down, which is the level of feature allowed even in PvP clients like Lunar or Badlion.
-  - `freelook` rotates only the on-screen camera and does not change the look direction sent to the server.
-
-**3. Drawing through blocks**
-
-- Why it doesn't exist: ESP/x-ray that makes players or ores behind walls visible is an information cheat.
-- What exists instead: `world_line`, `world_box`, and `world_text` **always perform depth testing**. If something is behind a wall, it is occluded just like a vanilla block. There is no option to disable this.
-
-### 7.2 Other Things That Don't Exist
-
-- **Changing physics/verdict values such as reach, hitbox, or speed**: changing the verdict breaks PvP. This project's physics must be bit-for-bit identical to the vanilla game.
-- **Widening FOV**: `set_zoom` only accepts values of 1.0 or below (zoom).
-- **Entities outside the drawing range**: `entities` only returns entities within the range our client would normally draw. It does not know about more entities than would originally appear on screen.
-
-### 7.3 Things the API Alone Cannot Prevent (A Request to Mod Authors)
-
-The read APIs **read occluded data too.** Drawing is occluded by depth testing, but the API cannot stop someone from displaying read values as HUD text.
-
-- `block` and `blocks` return blocks in loaded chunks even behind walls. Finding ore coordinates and showing them on the HUD is equivalent to x-ray.
-- `entities` returns players behind walls if they are within the drawing range. A HUD that reports "a player 10 blocks behind you" is equivalent to a radar (ESP).
-
-Do not make mods like this. This is also why the example `minimap` does not draw other players. Whether to restrict this further at the API level (e.g., returning only visible blocks) has not been decided: (pending shino's decision)
-
-### 7.4 Allowed Examples
-
-- FPS·CPS·coordinates·keystrokes, armor·potion HUD, minimap (terrain and my position)
-- Health display above heads (`world_text` that passes depth checks)
-- Chat filter·chat timestamps, auto greeting (`chat_send` within 1 per second)
-- Zoom·toggle sprint·freelook, selecting slots with a single key
-- Minigame HUDs that read the scoreboard·tab (Bedwars team status, etc.)
-- Sending and receiving with the server over plugin channels the server has opened
-
-### 7.5 v3: Modify Only What Is Visible
-
-The v3 model·animation API is **draw-only**.
-
-- `pose_set`·`attach`·`skin_override`·`entity_model`·`camera_set`·`sound_loop` do not affect hitboxes, collision, or physics.
-- Position·look (C03~C06) sent to the server remain unchanged. The v3 host import does not create packet sends. Byte-for-byte comparison of C03·C05 against the vanilla client is a development-PC test item.
-- The v3 host does not send packets. Showing emotes·cosmetics to others is the server channel's job (§6.11).
-
-Why:
-
-- **Hit detection must stay unchanged for fairness.** If an arm-lowering pose or a large wing model changes the hitbox, where you get hit and where you appear to be diverge. That would make cosmetics an advantage (or a disadvantage).
-- **It does not trip anticheat.** The server only sees C03~C06. If those bytes match vanilla, the server cannot tell that a cosmetic mod is in use, and there is no ban reason.
-- **Aiming does not change even when the camera moves.** Only the render camera changes, so camera shake or follow perspectives cannot be used to correct your aim.
-
-### 7.6 v3: The Server Judges Content
-
-Items·windows·vehicles are **defined and judged by the server.** Client mods only draw, predict, and forward real keys.
-
-- Client→server messages are only **key states·emote requests·greetings·cosmetic choices**. There are no messages like "give me an item" or "open this window".
-- Window slot clicks remain vanilla C0E. Basic vehicle movement remains vanilla C0C.
-- Predicted positions are for drawing only and are never fed into positions sent to the server.
-
-Why:
-
-- **The trusted side must judge.** If the client decides "an item appeared" or "I moved here", anyone who modifies the mod can make anything happen. If the server decides, tampering with the client is useless.
-- **No bans on regular servers.** A content channel is only used if the server REGISTERs it. On regular servers (Zatex etc.), no extra packets go out. It simply does not work.
-- **Vanilla packet shapes are preserved.** Since no new click·movement packets are created, there is no chance of strange packets going out to servers other than ours.
-
-### 7.7 Copyright: Imitate the Category, Create the Assets Yourself
-
-With v3 you may want to create "things that exist in other games·mods". There is one rule.
-
-- **Imitating the category (idea) is fine.** Things like wings, hats, wave emotes, vehicles, machine windows, creative tab pages.
-- **Models·textures·sounds·text must be made yourself.** Do not copy PNGs, model files, or named designs from other mods·games·clients (OptiFine·Lunar·Badlion·Forge mods, etc.) into your asset bundle. The same goes for converted or recolored versions.
-- Do not put vanilla Minecraft assets into the bundle either. If you need vanilla art, **borrow what the game already has by name or id**, like item icons (`icon_kind` 0, vanilla sound names for `sound_play`).
-- Do not use someone else's skin PNG with `skin_override`. It is an API that only changes your own skin, and you use your own artwork with it.
-- The models·artwork of the 10 examples (§8.3) must all be made from scratch as well.
-
-### 7.8 v3 Allowed Examples
-
-- Cosmetics like capes, wings, hats, backpacks, and halos (rendering only)
-- Emotes like waving and dancing, smooth walking animations
-- Your HD skin (your own player only)
-- Rendering vehicles, machine windows, items, and tabs for your own server
-- Vehicle engine sounds, follow cameras
 
 ## 8. Examples
 

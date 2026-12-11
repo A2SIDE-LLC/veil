@@ -1,6 +1,6 @@
 # Entities and Mobs
 
-Mobs are also owned by the server. Health, size, and drops are defined in JSON, while **AI such as walking, chasing, and attacking is written directly by the mod in the server hook (`ent_hook`).** This is not vanilla mob AI classes; it composes pathfinding, line-of-sight, and attack functions. The template is `mc189_mod_v5!` ([blocks.md](blocks.md)).
+Mobs are also owned by the server. Health, size and drops are defined in JSON, and **AI such as walking, chasing and attacking is written directly by the mod in a server hook (`ent_hook`).** Instead of vanilla mob AI classes, you combine pathfinding, look and attack functions. The frame is the same `veil_mod!` as for blocks ([blocks.md](blocks.md)).
 
 ## Minimal Example
 
@@ -9,10 +9,9 @@ One wandering mob. The appearance (model) is omitted from this example. Models a
 <!-- snip:mob_min -->
 ```rust
 #![no_std]
-
+use mc189_mod_sdk::prelude::*;
 use mc189_mod_sdk::srvblock as sb;
 use mc189_mod_sdk::srvent::{self as se, ev, Hook};
-use mc189_mod_sdk::{mc189_mod_v5, reg};
 
 const WISP: &str = r#"{"name":"wisp","width":0.6,"height":0.9,"health":8,"speed":0.25,"xp":3,"hooks":["tick"],"drops":[{"item":"minecraft:string","chance":0.5}]}"#;
 
@@ -30,16 +29,16 @@ fn hook(h: &Hook) -> i32 {
     0
 }
 
-mc189_mod_v5!(
-    id = "wisp",
-    name = "Wisp",
-    version = "1.0.0",
-    description = "A wandering mob",
-    authors = ["me"],
-    groups = ["base", "content", "server"],
-    common = common,
-    ent_hook = hook,
-);
+veil_mod! {
+    id: "wisp",
+    name: "Will-o'-the-wisp",
+    version: "1.0.0",
+    description: "A mob that wanders around",
+    authors: ["me"],
+    groups: ["base", "content", "server"],
+    common: common,
+    ent_hook: hook,
+}
 ```
 
 `ent_hook` is plugged in after `item_hook`. Inside the server hook, you can spawn with `se::spawn("wisp", x, y, z)` (name only, without a mod id), and a **spawn egg** is automatically created in the mod tab of the creative menu (to disable it, set `"egg": false` in the definition).
@@ -51,21 +50,14 @@ Mobs, like blocks and items, are declared once in the table and their registrati
 <!-- snip:mob_decl -->
 ```rust
 #![no_std]
-extern crate alloc;
-
-use mc189_mod_sdk::decl::{Content, Mob};
+use mc189_mod_sdk::prelude::*;
 use mc189_mod_sdk::srvblock as sb;
 use mc189_mod_sdk::srvent::{self as se, ev, Hook};
-use mc189_mod_sdk::{mc189_content, mc189_mod_v5};
 
 const WISP_DEF: &str = r#"{"width":0.6,"height":0.9,"health":8,"speed":0.25,"xp":3,"hooks":["tick"],"drops":[{"item":"minecraft:string","chance":0.5}]}"#;
 const CONTENT: Content = Content::new().mobs(&[Mob::new("wisp", WISP_DEF)]);
-mc189_content!(CONTENT);
-const WISP: u32 = CONTENT.mob("wisp");
 
-fn common() {
-    CONTENT.common();
-}
+const WISP: u32 = CONTENT.mob("wisp");
 
 fn hook(h: &Hook) -> i32 {
     if h.ent == WISP && h.ev == ev::TICK && se::nav_idle(h.eid) && sb::rand(120) == 0 {
@@ -76,11 +68,19 @@ fn hook(h: &Hook) -> i32 {
     0
 }
 
-mc189_mod_v5!(id = "wisp_decl", name = "Wisp", version = "1.0.0", description = "A mob declared in the table", authors = ["me"],
-    groups = ["base", "content", "server"], common = common, ent_hook = hook);
+veil_mod! {
+    id: "wisp_decl",
+    name: "Will-o'-the-wisp",
+    version: "1.0.0",
+    description: "A mob written as a table",
+    authors: ["me"],
+    groups: ["base", "content", "server"],
+    ent_hook: hook,
+    content: CONTENT,
+}
 ```
 
-- If the mob has an appearance, chain it onto the table declaration: `Mob::new("puff", DEF).model("puff.bbmodel", "puff.png").clips("puff.animation.json", "idle", "walk")`. Scale with `.scale(1.5)`. In that case, plug in `client = client` and provide `fn client() { CONTENT.client(); }`.
+- If there is a model, chain it onto the table: `Mob::new("puff", DEF).model("puff.bbmodel", "puff.png").clips("puff.animation.json", "idle", "walk")`. Size is `.scale(1.5)`. The `content:` field calls both registration and the model, so there is nothing else to write.
 - `CONTENT.mob("wisp")` is the hook number `h.ent`. It is the **combined registration order across blocks, items, and mobs**, so if blocks or items are also registered it will not be 0 (see the warning in [blocks.md](blocks.md)).
 - The `name` in the definition JSON is filled from the table's name, so don't set it there.
 
@@ -102,6 +102,7 @@ mc189_mod_v5!(id = "wisp_decl", name = "Wisp", version = "1.0.0", description = 
 | `living_sound`·`hurt_sound`·`death_sound` | "" · `game.neutral.hurt` · `game.neutral.die` | Vanilla sound names. "" = none |
 | `talk_interval` | 80 | Interval for living sounds |
 | `fire_immune`·`despawn` | false | |
+| `hanging` | false | (eng3) Hanging-only — not a living thing, like vanilla paintings and item frames. Breaks from a single punch, arrow or explosion. Without a `hurt` hook the engine removes it and drops `drops`; with one, only HURT arrives and the mod breaks it with `se::remove` or ignores it (SBW mines, EDD). Takes no fire, fall or potion damage, and arrows don't stick in it |
 | `drops` | `[]` | `{item, count: n or [min,max], meta, chance}`, up to 8 entries |
 | `hooks` | `[]` | `tick` · `hurt` · `death` · `spawn` |
 | `egg`·`display` | | Spawn egg colors (`[base, spot]`)/disable, display name |
@@ -136,7 +137,7 @@ fn bump(d: &mut [u8; DATA_LEN], at: usize) {
 
 ## Appearance
 
-The appearance is set on the client with `ent::model_json` (or `ent::model`). Put Blockbench `.bbmodel`, texture PNG, and Bedrock animation JSON files into `mc189_res!` and reference them by name.
+The model is set on the client with `ent::model_json` (or `ent::model`). Put the Blockbench `.bbmodel`, texture PNG and Bedrock animation JSON in the resource bundle (the `res:` field or `mc189_res!`) and call them by name.
 
 <!-- src:mods-examples/mob_basic/src/lib.rs -->
 ```rust

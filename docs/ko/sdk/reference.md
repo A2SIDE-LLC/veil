@@ -7,7 +7,7 @@
 - `## 모듈 [import 모듈] — 설명`. 대괄호가 있으면 호스트의 wasm import 모듈 이름이고, 없으면 `mc`(기본) 이거나 순수 도우미다.
 - `Type.method(…)` 는 메서드, `Type::new(…)` 는 연관 함수다. `fn {a b c}` 처럼 중괄호로 묶인 건 이름만 보여 주는 덜 쓰는 모듈이다 (시그니처는 소스).
 - 설명 첫머리의 `(v2)`·`(v3)`·`(v4)`·`(v5)`·`(v6)`·`(v7)` 은 그 기능이 들어온 판이다. 어느 abi 로 써야 하는지는 [abi.md](abi.md).
-- **측**: `srv*`·`container`·`store`·`body` 는 서버(isrv) 훅 안에서만, `block`·`item`·`ent`·`ui2`·`fx`·`render`·`anim`·`cam`·`model`·`pose`·`sound`·`draw3` 는 클라에서만 쓴다. `reg`·`net`·`res`·`p4` 는 양쪽이다.
+- **측**: `srv*`·`container`·`store`·`body` 는 서버(Umbra) 훅 안에서만, `block`·`item`·`ent`·`ui2`·`fx`·`render`·`anim`·`cam`·`model`·`pose`·`sound`·`draw3` 는 클라에서만 쓴다. `reg`·`net`·`res`·`p4` 는 양쪽이다.
 
 **목록에서 일부러 뺀 것** (`sdkdoc.rs` 의 `SKIP`·`FORBID`): `sys`(호스트 import 선언)·`rt`·`json`(내부 도우미), `compat`(SDK↔ABI 표, [abi.md](abi.md))·`settings`(타입 있는 설정 표, [guides/settings.md](guides/settings.md))·`decl`(콘텐츠 표, [guides/blocks.md](guides/blocks.md)), 그리고 판정을 바꾸거나 입력을 대신하는 쪽이다. `caps`(권한 기능: 이동 배율·히트박스 같은 것)와 `input`(키·클릭 넣기), `ctl::set_hold`·`ctl::action` 은 공개 모드에 쓸 수 없고 사람 심사가 필요하다 ([faq.md](faq.md)). 소스 `mods-sdk/src/caps.rs`·`input.rs`·`ctl.rs` 에 있다.
 
@@ -65,6 +65,7 @@ set_physics(eid: i32, flags: i32) -> bool
 mount(rider: i32, vehicle: i32) -> i32 — 0 성공 / -1 잘못 / -2 다른 사람이 탐
 dismount(rider: i32) -> bool
 rider(vehicle: i32) -> Option<i32>
+vehicle(eid: i32) -> Option<i32> — 이 엔티티(플레이어·몹·정품 엔티티)가 탄 탈것 eid. 안 탔으면 None (EK-01, 호스트 0.46.17 까지는 없음)
 set_seat(vehicle: i32, x: f32, y: f32, z: f32, flags: i32) -> bool — 좌석 자리 (탈것 기준, RTM playerPos 와 같은 뜻
 input(vehicle: i32) -> Option<Input>
 overlap(min: [f64; 3], max: [f64; 3], mask: i32, cap: usize) -> Vec<i32> — 상자에 걸친 엔티티 (최대 `cap`)
@@ -82,6 +83,17 @@ mode::VANILLA
 mode::FOLLOW
 mode::SEAT
 camera_set(mode: i32, offset: [f32; 3], shake: f32) -> bool
+mod set — (eng4) camera_set_flags 깃발: set::CLIP 1 = 옮긴 자리를 벽 앞에서 멈춤
+camera_set_flags(mode: i32, offset: [f32; 3], shake: f32, flags: i32) -> bool — (eng4) camera_set + 깃발. CLIP = 눈 → 옮긴 자리로 정품 3인칭 벽 광선(orientCamera 광선 8 개 ±0.1) — 원본 SBW getMaxZoom (탈것 custom3pDistance). 엔진 mc.camera_set2
+wheel_take() -> f32 — (eng4) 지난번 뒤로 쌓인 게임 안 마우스 휠 (줄 수, 위 = 양수, 읽으면 0). 화면이 안 열렸을 때 핫바로 가던 휠만
+wheel_grab() — (eng4) 이번 프레임 게임 안 휠을 핫바·관전·줌으로 안 보냄 (원본 MouseScrollingEvent 취소, 매 프레임 world 에서). 입력이라 사람 심사
+camera_roll(rad: f32, flags: i32) -> bool — (sbwengine) 이번 프레임 그리기 카메라를 시선 축으로 기울인다 (뷰 행렬만, 매 프레임 mc_world 에서, flags 1 = 1인칭 손은 안 기울임)
+no_bob(flags: i32) -> bool — (sbwengine) 이번 프레임 정품 걸음 흔들림 끄기 (매 프레임 mc_world 에서). flags `bob::VIEW`(1) = 화면만 · `bob::HAND`(2) = 1인칭 손만 · 둘 다 = 원본 SBW bobView cancel. 맞은 기울기·손 늦게 따라오기·소리·물리는 그대로
+frame() -> Frame — (sbwengine) 이번 프레임 보기: eye·feet(보간 f64), yaw·pitch(도), fov_options(설정 도)·fov_world(이번 프레임 세계 FOV 도)·fov_hand(손 FOV 도), partial, valid. mc_world 에서 부르면 이번 프레임 값 (player() 는 한 틱 늦음)
+lens(&Lens) -> bool — (sbwengine) 조준경 렌즈 확대 (원본 ScopeLensShader): 화면 원(cx·cy 0..1, r = 화면 높이 비) 안만 mag 배 확대, 매 프레임 mc_world 에서, 전체 4 개. 세계는 ctl::set_zoom(1/√배율) + 렌즈 √배율 이 원본 방식. (6차) cx·cy·r = 읽는 원(원본 LensCenter·LensRadius), 그리는 영역 = dst_cx·dst_cy·dst_r 원 ∩ mask(draw3 flag::LENS_MASK 실루엣) ∩ 읽는 원, world_only = draw3 flag::VIEW·손 그리기 전 화면을 확대 (원본 GeoGunRenderer 순서, 렌즈 안에 총 부품 없음). 엔진 mc.lens2
+view_add(dyaw: f32, dpitch: f32, droll: f32) -> bool — (engcli) 이번 프레임 그리기 카메라 각에만 더하기 (도, yaw 양수 오른쪽 · pitch 양수 아래 · roll = camera_roll 쪽, 매 프레임 world 에서, 모드들 합 ±180). 정품 Forge CameraSetup 자리 — 걸음 흔들림·맞은 기울기·1인칭 −0.1·조준·시선 패킷·이름표 방향은 그대로. 화면 흔들림용
+camera_abs(pos: [f64; 3], yaw: f32, pitch: f32, roll: f32, flags: i32) -> bool — (sbwengine) 그리기 카메라 통째로 (도, 매 프레임 world, 조준·소리는 그대로, 내 몸 숨김). flags abs::NO_HAND 손 없음 · abs::SHOW_SELF 몸 그림
+hide_ent(eid: i32) -> bool — (sbwengine) 이번 프레임 안 그림 (몸·그림자·이름표·든 것), -1 = 나 · ent_hidden(eid) -> bool
 sound_loop(name: &str, entity: i32, vol: f32, pitch: f32) -> Option<i32>
 sound_loop_stop(h: i32)
 
@@ -117,6 +129,8 @@ transfer(from: (i32, i32, i32), f1: i32, to: (i32, i32, i32), f2: i32, max: u8) 
 smelt(id: i32, damage: i32) -> Option<Stack> — 화로 결과 (정품 표 + 모드 화로 조합법)
 max_stack(id: i32) -> Option<i32> — 아이템 최대 개수 (없는 아이템 None)
 fuel(id: i32, damage: i32) -> i32 — 연료 틱 (정품 getItemBurnTime + 모드 아이템 fuel)
+mod ent — (sbwengine) 엔티티에 붙은 상자 (호스트 저장, key = 모드의 안정된 번호, 9×N ≤54, 멀어지거나 엔티티가 사라지면 닫힘). 사건은 h.entity() = (key, eid)
+ent::open(player, key, bound_eid, slots, title) -> Option<i32> (≤54, 정품 상자 창) · ent::open_def(player, key, bound, def_json, title) -> Option<i32> (≤102 = cols×rows, 정의 화면 — 블록 inventory JSON 꼴 + gui.player·images) · make · size · get · set · viewers · close · close_for(player, key) (6차: 그 사람만 닫기 — 1/0/-1) · spill(key, x, y, z) · free · (0.5.2 rtmgaps) get_item(key, slot) -> Option<Vec<u8>> (칸 아이템 NBT 통째로, srvdata::slot 형식) · set_item(key, slot, nbt) -> bool (NBT 그대로 쓰기) · open_def 정의에 rules(accept·max·take)
 
 ## content — (v3) 콘텐츠 채널 메시지 읽기·쓰기
 fn {veh_key_bind}
@@ -141,8 +155,11 @@ fn {read_veh mod_frame read_mod_frame}
 ## ctl — (v2) 조작
 set_zoom(mul: f32) — FOV 배율 (0.1..1.0, 줌만)
 freelook(on: bool) — 카메라만 따로 돌리기 (서버로 가는 시선은 그대로)
+stop_sprint() — (engcli) 다음 몸 물리 틱에 내 달리기 끄기 (정품 EntityPlayerSP.setSprinting(false), 그 틱은 달리기 키를 눌러도 안 켜짐, 서버로 STOP_SPRINTING). 계속 끄려면 틱마다. 입력에 닿아 set_hold 처럼 공개 모드는 사람 심사
 channel_send(name: &str, data: &[u8]) — 플러그인 채널 보내기
 sound(name: &str, vol: f32, pitch: f32) — 내게만 들리는 정품 소리
+mod pos_flag — (eng3) set_pos flags: pos_flag::NO_INPUT 1 = 그 틱 이동·점프 키를 안 먹음
+set_pos(x: f64, y: f64, z: f64, flags: i32) -> bool — (eng3) 다음 몸 물리 틱 끝에 내 플레이어를 그 자리에 (속도 0, 원본 SBW DeployedWeaponHandler applyOrbit). 서버 모드가 srvdata::allow_client_pos 로 연 공 안에서만, 아니면 false. 입력에 닿아 공개 모드는 사람 심사
 
 ## draw3 [mc_draw3] — (v7) 3D 메시 그리기·모델팩
 type Mat4 = [f32; 16] — 4×4 행렬 (열 우선)
@@ -154,6 +171,23 @@ flag::ALPHA_OPAQUE — 불투명 픽셀만 (a == 1, RTM 차량 1패스)
 flag::ALPHA_BLEND_ONLY — 섞기, a < 1 픽셀만 (RTM AlphaBlend 패스)
 flag::ALPHA_BLEND — 섞기 전부
 flag::ENT_NEG — draw_ent: 엔티티 yaw·pitch 를 뒤집어 쓴다 (모드가 정품 엔티티에 −각을 보내는 경우, 예: RTM…
+flag::HAND — (sbwengine) draw_ent: 그 엔티티의 3인칭 오른손(1.8 LayerHeldItem 자리)에 붙인다 — 「모드가 그림」 아이템을 든…
+flag::HAND12 — (sbwengine) HAND 와 같되 1.12 ItemInHandLayer 자리 (renderItemSide 직전)
+flag::VIEW — (sbwengine 6) 1인칭 뷰모델: world_only 렌즈가 있으면 렌즈 원천 복사 뒤에 그림 (없으면 평소대로)
+flag::LENS_MASK — (sbwengine 6) 렌즈 실루엣: 색 없이 렌즈 마스크에만 (cam::Lens.mask)
+flag::OVER_LENS — (sbwengine 7) 렌즈 위: 렌즈 합성 다음·HUD 앞, 깊이 없음, 렌즈가 그린 창 안에서만 (원본 눈금 division)
+flag::HEAT — (sbwengine 11) 열화상(pass::THERMAL)에서 뜨겁게: 이 그리기를 열원 마스크에도 (층 0·1 — 총·탈것 엔진 등)
+flag::ADD — (eng3) 더하기 섞기 blendFunc(ONE, ONE) (정품 대전된 크리퍼 막·1.20 energySwirl), 깊이 씀, 불투명 다음. 메시 그리기만
+flag::ADD_ALPHA — (eng4) 빛 더하기 blendFuncSeparate(SRC_ALPHA, ONE, ONE, ONE), 깊이 안 씀 (원본 SBW 총구 불꽃 MUZZLE_FLASH_TYPE·1.20 lightning), ADD 보다 앞섬, 불투명 다음. 메시 그리기만
+ent_hand(eid: i32, kind: i32) -> Option<Mat4> — (sbwengine) 지난 프레임 그 엔티티의 3인칭 오른손 행렬 (엔티티 보간 위치 기준, kind 0 = HAND·1 = HAND12 자리)
+mod side — (sbwengine 10) arm 의 팔 고르기: side::RIGHT 0 (renderRightArm) · side::LEFT 1
+arm(side: i32, pos: [f64; 3], mat: &Mat4, rot: Option<[f32; 3]>, argb: u32, flags: i32) -> bool — (sbwengine 10) 이번 프레임 **내 1인칭 팔**(내 스킨·가는 팔·소매)을 이 행렬에 (mat = 정품 renderRightArm/1.20 renderRightHand 를 부르는 자리, rot None = 정품 쉬는 자세)
+struct SkinInfo { slim, right_sleeve, left_sleeve, hd } — skin_info 결과
+skin_info() -> Option<SkinInfo> — (sbwengine 10) 내 스킨 정보 (그림 핸들 = Tex::MY_SKIN)
+const Tex::MY_SKIN — (sbwengine 10) 내 스킨 텍스처 (1인칭 팔과 같은 그림, UV 0..1)
+block(id: i32, meta: i32, pos: [f64; 3], mat: &Mat4, bright: f32, flags: i32) -> bool — (sbwengine 10) 정품 블록 모델 하나를 이 행렬에 (renderBlockBrightness 자리: 엔진이 Ry(90)·0..1 모델, 색 × bright, 음수 = 그 칸 정품 밝기, 깃발 ENT_YAW·ENT_PITCH·ENT_NEG·FULLBRIGHT, 한 프레임 1024)
+block_ent(eid: i32, id: i32, meta: i32, mat: &Mat4, bright: f32, flags: i32) -> bool — (sbwengine 10) block 을 그 엔티티 보간 자리에 (bright 음수 = 정품 Entity.getBrightness, 눈높이 칸)
+item(id: i32, meta: i32, pos: [f64; 3], mat: &Mat4, flags: i32) -> bool — (engcli) 정품 아이템 하나를 세계에 (평면 아이템 포함 — RenderEntityItem 의 applyTransform(GROUND) → RenderItem.renderItem 자리, 엔진이 GROUND·S(0.5)·T(−0.5)). 둥실·돌기·3D 모델 S(0.5)·배율은 mat 에. 빛 = 그 자리 칸, 깃발 FULLBRIGHT 만, block 과 합쳐 한 프레임 1024
 struct Vertex { pos: [f32; 3], uv: [f32; 2], normal: [f32; 3] } — 정점: 위치·UV·법선
 struct Mesh(pub i32) — 메시 핸들
 struct Tex(pub i32) — 텍스처 핸들 (`Tex::NONE` = 흰색)
@@ -165,6 +199,8 @@ Mesh.free()
 Mesh.info() -> Option<([f32; 6], u32, u32)> — (경계 min·max, 정점 수, 삼각형 수)
 Mesh.draw(tex: Tex, pos: [f64; 3], mat: Option<&Mat4>, argb: u32, flags: i32) -> bool — 이번 프레임 그리기 (mc_world 안에서만)
 Mesh.draw_ent(eid: i32, tex: Tex, mat: Option<&Mat4>, argb: u32, flags: i32) -> bool — 엔티티의 보간된 그리기 위치에 (flag::ENT_YAW·ENT_PITC…
+Mesh.gui(tex: Tex, rect: [f32; 4], mat: &Mat4, argb: u32, flags: i32) -> bool — (sbwengine 11) 모드 화면·HUD 그리기 안 3D: 지금 자리(앞 그림 위·뒤 글 아래)에 GUI 픽셀 행렬로, rect 밖은 잘림, 늘 최대 밝기, 깃발은 알파·CULL·NORMAL_MODEL·NO_SHADE 만, 한 번에 64 개 (원본 VehicleSkinScreen 단추 미리보기)
+gui_preview_mat(cx: f32, cy: f32, s: f32) -> Mat4 — (sbwengine 11) 원본 단추 미리보기 행렬 T(cx,cy,80)·S(s,s,−s)·Rx(195°)·Ry(30°) (cy = 단추 아래−20, s = 폭×0.3/max(상자,1))
 Tex::NONE
 Tex::png(bytes: &[u8], smooth: bool) -> Option<Tex> — PNG (한 변 4096 까지)
 Tex.free()
@@ -199,6 +235,12 @@ model(entity: &str, model: &str, texture: &str, idle: &str, walk: &str) -> bool
 entities() -> Vec<EntityV2>
 name(id: i32) -> Option<String>
 self_id() -> Option<i32>
+team(id: i32) -> Option<String> — (sbwengine 11) 그 엔티티(내 id 면 나)의 정품 팀 이름 (S3E 로 받은 팀, Entity.getTeam — 플레이어만, 몹은 정품 클라도 모름). 없으면 None
+same_team(a: i32, b: i32) -> bool — (sbwengine 11) 정품 isOnSameTeam: 둘 다 팀이 있고 같은 팀 (SBW SeekTool.IS_FRIENDLY)
+bbox(id: i32, interp: bool) -> Option<Aabb> — (sbwengine 9) 정품 getEntityBoundingBox (Aabb { min, max }, w()·h()), interp = 이번 프레임 보간 자리. 없거나 나면 None
+pick(origin: [f64; 3], dir: [f64; 3], range: f64, flags: i32) -> Pick — (sbwengine 9) 레이 → 첫 엔티티 (정품 getMouseOver 엔티티 갈래, 테두리 0.1F·큰 화염구 1.0F, 눈이 상자 안 = 0, 거리 1024 까지). Pick::None·Block{dist,hit,face}·Entity{eid,dist,hit}. face = 맞은 면 0 아래·1 위·2 북·3 남·4 서·5 동 (정품 EnumFacing), 옛 호스트(0.46.17 까지)는 pick::FACE_UNKNOWN(255) — `p.face()` 가 Option 으로 준다 (EK-07)
+pick_look(range: f64, flags: i32) -> Pick — (sbwengine 9) 이번 프레임 눈·시선(cam::frame)으로 pick. 깃발 pick::BLOCKS·SKIP_VEHICLE·NO_BORDER·INTERP
+look_vec(yaw: f32, pitch: f32) -> [f64; 3] — (sbwengine 9) 정품 getVectorForRotation
 
 ## ev — ExtendVERSION 쓰기 도우미 (docs/ko/spec/extendv…
 const MOD_ID: &str = "extendversion" — ExtendVERSION 모드 id
@@ -252,6 +294,7 @@ Trail.cut() — 꼬리 끊기 (다음 점부터 새로 시작)
 
 ## hud — HUD 2D 그리기 (좌표는 GUI 배율 적용 후 단위)
 text(x: f32, y: f32, argb: u32, shadow: bool, s: &str) -> f32 — 글을 그리고 폭을 돌려준다
+hide_crosshair() -> bool — (sbwengine 8) 이번 프레임 정품 십자(+ 1.12 공격 표시)를 안 그림. world() 안 = 같은 프레임, hud() 안 = 다음 프레임, 매 프레임 다시 (원본 VehicleCrosshairOverlay)
 rect(x0: f32, y0: f32, x1: f32, y1: f32, argb: u32) — 채운 사각형
 text_width(s: &str) -> f32 — 글 폭
 item(x: i32, y: i32, it: &crate::ItemV2) — (v2) 정품 아이템 그리기 + 개수·내구도 막대 (RenderItem.…
@@ -271,6 +314,14 @@ equipment(entity_id: i32) -> [ItemV2; 5]
 
 ## item [mc_item] — (v5 4단계) 아이템 그림
 model(name: &str, tex: &str) -> bool
+model_meta(name: &str, damage: u16, tex: &str) -> bool — (0.5.2 itemvar) subtypes 아이템의 손상값별 그림 (없으면 model 그림). 옛 게임(0.5.1 까지)에선 모드 로드 실패
+model_bytes(name: &str, damage: Option<u16>, png: &[u8]) -> bool — (0.5.2 rtmgaps) 실행 중 PNG 바이트로 그림 (None = 기본 그림, Some = 종류 그림). 한 장 ≤256 KiB·한 변 ≤512 px·모드 합 ≤16 MiB. 옛 게임에선 모드 로드 실패
+mod hand_mode — (sbwengine) hand 값
+hand_mode::{ENGINE MOD MOD_ARM}
+hand(name: &str, mode: i32) -> bool — (sbwengine) 이 아이템을 손에 들면 엔진 손 그림(1·3인칭)을 끈다 (mc_client_init 안에서)
+tooltip_hover() -> Option<String> — (sbwengine 11) 지금(·지난 프레임) 인벤토리 설명이 뜬 아이템 JSON {"id","damage","count","tag"(NBT→JSON)}
+tooltip_image(cols, rows, cell, ox, oy, w, h: u32, argb: &[u32]) -> bool — (sbwengine 11) 그 아이템 설명 글 아래 w×h 칸에 cell px 칸 그림 (줄 순서, 알파 0 빈칸 · 원본 DogTag = 16,16,4,5,5,80,80). 한 프레임 늦게
+tooltip_image_clear() -> bool — (sbwengine 11) 떼기
 
 ## keys — 조작 설정 「모드」 분류에 키 추가
 struct KeyId(pub u32)
@@ -310,8 +361,9 @@ client() -> ClientV1 — 클라 상태 (fps, cps, ping …)
 
 ## modapi — (v3) 모드끼리 API
 fn {exported}
-const MAX_DATA: usize = 16 * 1024 · MAX_EXPORTS: usize = 32 · MAX_NAME: usize = 64 · MAX_DEPTH: usize = 4 · MAX_CALLS_PER_PUMP: usize = 16 · OK: u8 = 0 · E_NO_MOD: u8 = 1 · E_NO_FN: u8 = 2 · E_CYCLE: u8 = 3 · E_DEPTH: u8 = 4 · E_BUDGET: u8 = 5 · E_TOO_BIG: u8 = 6 · E_FAILED: u8 = 7
+const MAX_DATA: usize = 16 * 1024 · MAX_EXPORTS: usize = 32 · MAX_NAME: usize = 64 · MAX_DEPTH: usize = 4 · MAX_CALLS_PER_PUMP: usize = 16 · OK: u8 = 0 · E_NO_MOD: u8 = 1 · E_NO_FN: u8 = 2 · E_CYCLE: u8 = 3 · E_DEPTH: u8 = 4 · E_BUDGET: u8 = 5 · E_TOO_BIG: u8 = 6 · E_FAILED: u8 = 7 · E_PERM: u8 = 8
 fn {export reply call}
+macro mc189_public!("이름", …) — (bug22, 손으로 더함: sdkdoc 은 매크로를 안 뽑는다) 권한 없이 부를 수 있는 공개·읽기 전용 함수 표 (커스텀 섹션 `mc189-public`). [guides/modapi.md](guides/modapi.md#공개-함수-권한-없이-부를-수-있는-함수)
 
 ## model — (v3) 모드 모델·치장 붙이기·스킨·커스텀 엔티티 모델
 struct Cube { from: [f32; 3], size: [f32; 3], uv: [u16; 2], pivot: [f32; 3], rot: [f32; 3], mirror: bool } — 큐브 하나
@@ -371,7 +423,7 @@ fn {dispatch}
 ## pose — (v3) 뼈 자세 덮어쓰기와 이모트
 mod bone
 bone::{HEAD BODY RIGHT_ARM LEFT_ARM RIGHT_LEG LEFT_LEG HEAD_OVERLAY BODY_OVERLAY RIGHT_ARM_OVERLAY LEFT_ARM_OVERLAY RIGHT_LEG_OVERLAY LEFT_LEG_OVERLAY CAPE}
-struct Bone { rot: [f32; 3], pos: [f32; 3] }
+struct Bone { rot: [f32; 3], pos: [f32; 3] } — rot 는 덮어씀, **pos 는 정품 회전점에 더할 오프셋 (픽셀, 0 = 그대로)**
 struct Pose { entity: i32, kind: u16, flags: u16, limb_swing: f32, limb_swing_amount: f32, age: f32, head_yaw: f32, head_pitch: f32, swing: f32 }
 Pose::SIZE
 Pose::FLAG_SNEAK
@@ -380,9 +432,10 @@ Pose::FLAG_ON_GROUND
 Pose::FLAG_SWINGING
 Pose::FLAG_USING
 Pose::FLAG_CAPE
+Pose::FLAG_SLIM — (sbwengine) 가는 팔(알렉스) 플레이어
 Pose::{from_bytes}
-Pose.{has is_player}
-fn {set emote_play sin cos biped sqrt}
+Pose.{has is_player slim}
+fn {set emote_play sin cos biped biped_pivots sqrt} — biped 의 pos 는 0 (set 에 그대로), 절대 회전점은 biped_pivots
 
 ## reg [mc_reg] — (v5) 등록
 entity_def(json: &str) -> Option<u32> — (5단계) 몹 하나를 정의 JSON 으로 등록
@@ -392,18 +445,20 @@ item(name: &str) -> Option<u32> — 아이템 하나 등록
 item_def(json: &str) -> Option<u32> — 아이템 하나를 정의 JSON 으로 등록 (4단계: 최대 개수·내구도·도구…
 recipe(json: &str) -> Option<u32> — 조합법 하나 (4단계: `shaped`·`shapeless`·`smelt…
 creative_tab(json: &str) -> Option<u32> — 크리에이티브 탭 하나를 낸다 (`mc_common_init` 안)
+item_alias(json: &str) -> Option<u32> — 옛 아이템 이름 별칭 하나 (`mc_common_init` 안, 0.5.2) — 서버가 세계를 읽을 때 바꾼다
 
 ## render [mc_render] — (v4) 렌더
 mod pass — 효과 이름 (모드 import `post_pass` 와 셰이더 팩 `en…
-pass::{BLOOM VIGNETTE LUT FOG WATER DYN_LIGHT SHADOW}
+pass::{BLOOM VIGNETTE LUT FOG WATER DYN_LIGHT SHADOW THERMAL}
 mod uniform — uniform 이름 (docs/ko/spec/mods-v4-render.md…
-uniform::{BLOOM_STRENGTH BLOOM_THRESHOLD BLOOM_KNEE VIGNETTE_STRENGTH VIGNETTE_SOFTNESS LUT_MIX SATURATION CONTRAST BRIGHTNESS FOG_STRENGTH FOG_START FOG_END WATER_STRENGTH WATER_LEVEL WATER_RIPPLE LIGHT_STRENGTH SHADOW_STRENGTH}
+uniform::{BLOOM_STRENGTH BLOOM_THRESHOLD BLOOM_KNEE VIGNETTE_STRENGTH VIGNETTE_SOFTNESS LUT_MIX SATURATION CONTRAST BRIGHTNESS FOG_STRENGTH FOG_START FOG_END WATER_STRENGTH WATER_LEVEL WATER_RIPPLE LIGHT_STRENGTH SHADOW_STRENGTH THERMAL_PIXEL THERMAL_NOISE THERMAL_VIGNETTE}
 mod kind — 엔티티 종류 번호
 kind::mob(t: u8) -> i32 — Spawn Mob type (정품 1.8: 50 크리퍼 … 120 주민)
 kind::object(t: u8) -> i32 — Spawn Object type (2 아이템, 10 마인카트 …)
 kind::{PLAYER}
 set_pass(name: &str, on: bool) -> Result<(), ()> — 후처리 효과 켜기/끄기
 set_uniform(name: &str, v: f32) -> Result<(), ()> — 후처리 uniform
+thermal_filter(kinds: &[i32], ids: &[i32]) -> Result<(), ()> — (sbwengine 11) 열화상(pass::THERMAL, 원본 ScopeThermalRenderer) 열원 고르기: 둘 다 비면 플레이어+몹, kinds = kind 번호만, ids = 그 엔티티는 늘 (각 64 개). 투명 엔티티는 빠짐. uniform THERMAL_PIXEL 1.5·NOISE 0.09·VIGNETTE 0.9
 enabled() -> bool — 후처리 효과가 하나라도 켜져 있나 (모드 여럿이면 그중 하나라도)
 block_model(id: u16, meta: Option<u8>, model_json: &[u8], tex: &str) -> Result<(), ()> — 블록 id:meta 의 모델을 v3 ModelFileV1 JSON 으로 …
 entity_model(kind: i32, model_json: &[u8], image: i32) -> Result<(), ()> — 엔티티 종류의 모델을 v3 ModelFileV1 JSON + `image…
@@ -417,6 +472,7 @@ fn {image model valid_name bundle_len bundle}
 ## sound [mc_sound] — (v7) 모드 소리
 play_at(name: &str, x: f64, y: f64, z: f64, vol: f32, pitch: f32) -> bool — 그 자리에서 한 번
 play_ui(name: &str, vol: f32, pitch: f32) -> bool — 위치 없이 (UI 소리처럼)
+play_tail_at(name, x, y, z, vol, pitch) -> bool · play_tail_ui(name, vol, pitch) -> bool — (sbwengine) 꼬리 소리 (반사음·잔향): 모드 소리 96 칸(정품 28 과 따로)이 차면 먼저 끊기고 보통 소리를 밀어내지 않음. 초당 160 공용
 struct Loop(pub i32) — 반복 소리 핸들
 loop_on(name: &str, eid: i32, vol: f32, pitch: f32) -> Option<Loop> — 엔티티를 따라가는 반복 (없어지면 멈춤)
 loop_at(name: &str, x: f64, y: f64, z: f64, vol: f32, pitch: f32) -> Option<Loop> — 자리에 박힌 반복
@@ -440,6 +496,7 @@ ev::SCHEDULED_TICK
 ev::ENTITY_INSIDE
 ev::PLACED_BY
 ev::HARVESTED
+ev::CAUGHT_FIRE
 mod face
 face::{DOWN UP NORTH SOUTH WEST EAST}
 face::OFF
@@ -480,12 +537,20 @@ entity_type(eid: i32) -> Option<String>
 entity_nbt(eid: i32) -> Option<Vec<u8>>
 entity_nbt_merge(eid: i32, nbt: &[u8]) -> bool
 summon(kind: &str, x: f64, y: f64, z_: f64, nbt: &[u8]) -> Option<i32>
-kill_silent(eid: i32) -> bool
+kill_silent(eid: i32) -> bool — (eng4) 화살·경험치 구슬도 지움 (PROJECTILE_HIT 안에서 그 화살이면 맞힘·이동 없이 끝)
 teleport_to(eid: i32, x: f64, y: f64, z_: f64, yaw: f32, pitch: f32) -> bool
 set_motion(eid: i32, mx: f64, my: f64, mz: f64) -> bool
+reset_hurt_resist(eid: i32) -> bool
+set_fire_ticks(eid: i32, ticks: i32) -> bool — (eng3) 화살에도 (불화살: 맞은 대상 5초 · (eng4) 불화살이 TNT 에 닿으면 점화). (eng4) PROJECTILE_HIT 사건 안에서도 그 화살의 entity().fire 가 보이고 바꿀 수 있다
+set_fall_distance(eid: i32, d: f32) -> bool
+absorption(eid: i32) -> Option<f32>
+set_absorption(eid: i32, v: f32) -> bool
 hurt(eid: i32, amount: f32, src: i32, by: i32) -> bool
+allow_client_pos(player: i32, x: f64, y: f64, z_: f64, r: f32) -> bool — (eng3) 그 플레이어 클라에 가운데·반지름 r(≤ 4, 0 = 닫음) 공 안 ctl::set_pos 허락
 heal_entity(eid: i32, amount: f32) -> bool
 potion(eid: i32, id: i32, secs: i32, amp: i32, hide_particles: bool) -> bool
+potion_ticks(eid: i32, id: i32, ticks: i32, amp: i32, hide_particles: bool) -> bool — (sbwengine 7) 정품 PotionEffect 틱 그대로 (20 틱 = 1 초), ticks 0 = 지우기
+effects(eid: i32) -> Option<Vec<Effect>> — (sbwengine 8) 걸린 효과 id 순 (Effect { id, ticks 남은 틱, amp, ambient, particles }), 플레이어·몹, 산 것 아니면 None
 custom_name(eid: i32, v: &str) -> bool
 equipment(eid: i32, slot: i32) -> Option<Vec<u8>>
 set_equipment(eid: i32, slot: i32, item: &[u8]) -> bool
@@ -509,6 +574,8 @@ score_set(objective: &str, who: &str, v: i32) -> bool
 score_add(objective: &str, who: &str, v: i32) -> bool
 score_get(objective: &str, who: &str) -> Option<i32>
 team_join(team_name: &str, who: &str, join: bool) -> bool
+team_of(eid: i32) -> Option<String> — (sbwengine 11) 정품 Entity.getTeam (플레이어 = 이름, 몹 = UUID 로 찾음). 팀 없음·없는 엔티티 = None
+same_team(a: i32, b: i32) -> Option<bool> — (sbwengine 11) 정품 isOnSameTeam (1.20 isAlliedTo). 한쪽이라도 팀 없음 = false, 없는 엔티티 = None
 op(eid: i32) -> i32
 set_op(eid: i32, on: bool) -> bool
 player_data(eid: i32) -> Option<Vec<u8>>
@@ -519,6 +586,7 @@ enchant_level(eid: i32, slot: i32, name_: &str) -> i32
 world_time() -> i64
 set_world_time(t: i64) -> bool
 set_weather(kind: i32, ticks: i32) -> bool
+weather() -> (f32, f32)
 game_rule(n: &str) -> Option<String>
 set_game_rule(n: &str, v: &str) -> bool
 world_spawn() -> Option<(i32, i32, i32)>
@@ -565,11 +633,11 @@ kind::CHUNK_POPULATE — [cx, cz] — 정품 populate(꾸미기) 뒤 (POST 만)
 kind::TICK_START — [틱] (POST 만)
 kind::TICK_END — [틱] (POST 만)
 kind::PROJECTILE_HIT — [화살 eid, 쏜 eid, 맞은 eid(-1), bx,by,bz, 1 엔티티/2 블록]
-kind::EXPLOSION — [주인 eid, x,y,z, size, 부수기 ✎(0/1)] list=부서질 칸 ✎(부분집합)
+kind::EXPLOSION — [주인 eid(TNT=점화자), x,y,z, size, 부수기 ✎(0/1), 일으킨 eid] list=부서질 칸 ✎(부분집합)
 kind::CMD_RUN — (구독 없이 이 모드에만) [eid, 내 명령 번호] data=인수 줄
 kind::CMD_COMPLETE — (구독 없이 이 모드에만) [eid, 내 명령 번호] data=지금까지 친 줄 (`/` 없이, 명령 이름 포함)
 kind::NET_RECV — (구독 없이 이 모드에만) [eid] data=클라 쪽이 보낸 바이트 (mc_net)
-struct Event { kind: i32, phase: i32, cancellable: bool, cancelled: bool, nums: Vec<f64>, data: Vec<u8>, list: Vec<(i32, i32, i32)> } — 한 사건 (isrv 가 준 바이트를 푼 것)
+struct Event { kind: i32, phase: i32, cancellable: bool, cancelled: bool, nums: Vec<f64>, data: Vec<u8>, list: Vec<(i32, i32, i32)> } — 한 사건 (Umbra 가 준 바이트를 푼 것)
 Event.num(k: usize) -> f64
 Event.int(k: usize) -> i32
 Event.text() -> &str
@@ -591,12 +659,16 @@ ev::USE
 ev::HIT_ENTITY
 ev::USE_ON_BLOCK
 ev::USING
+ev::CRAFT — (eng3) 이 아이템이 결과인 조합이 맞을 때 (`craft`)
 struct Hook { ev: i32, item: u32, eid: i32, x: i32, y: i32, z: i32, c: i32, damage: i32 } — 훅 한 번의 내용
 held(eid: i32) -> Option<(i32, u8, i32)>
 damage_held(eid: i32, n: i32) -> bool
 consume_held(eid: i32, n: i32) -> i32
 give(eid: i32, item: i32, count: u8, meta: i32) -> bool
 num(name: &str) -> Option<i32>
+craft_slot(slot: i32) -> Option<(i32, u8, i32)> — (eng3) craft 훅 안에서 조합칸 하나 (아이템, 개수, 손상값)
+craft_nbt(slot: i32) -> Option<Vec<u8>> — (eng3) craft 훅 안에서 그 칸 NBT tag
+craft_out(damage: Option<i32>) -> i32 — (eng3) craft 훅 돌려줄 값 (Some(d) = 손상값 d · None = 결과 없음 · 0 = 그대로)
 
 ## srvpack [mc_srv_pack] — (rtmpack, v7) 서버 모드 팩 읽기
 packs() -> Vec<String> — 서버 팩 폴더의 zip/jar 이름 (정렬)
@@ -615,7 +687,7 @@ used() -> usize — 쓴 바이트 (키+값 합)
 quota() -> usize — 한도 (바이트)
 
 ## (루트 타입)
-struct PlayerV1 { x: f64, y: f64, z: f64, yaw: f32, pitch: f32, health: f32, max_health: f32, food: i32, xp_level: i32, xp_progress: f32, gamemode: u8, on_ground: u8, sprinting: u8, sneaking: u8, held_item_id: i16, _pad: [u8; 6] } — 내 플레이어 (64바이트, 리틀엔디언 고정 레이아웃)
+struct PlayerV1 { x: f64, y: f64, z: f64, yaw: f32, pitch: f32, health: f32, max_health: f32, food: i32, xp_level: i32, xp_progress: f32, gamemode: u8, on_ground: u8, sprinting: u8, sneaking: u8, held_item_id: i16, held_slot: u8, ext: u8, held_damage: i16, _pad: [u8; 2] } — 내 플레이어 (64바이트, 리틀엔디언 고정 레이아웃). (0.5.2 rtmgaps) held() -> Option<(u8, i16)> = 든 핫바 칸·손상값 (옛 게임 None, 권한 묶음 없음)
 struct ClientV1 { fps: u32, cps_left: u32, cps_right: u32, ping_ms: i32, gui_scale: u32, server_addr_len: u32, flags: u32, _reserved: u32 } — 클라 상태 (32바이트, 리틀엔디언 고정 레이아웃)
 ClientV1::FLAG_IN_WORLD
 ClientV1::FLAG_GUI_OPEN
@@ -627,6 +699,7 @@ ClientV1.gui_open() -> bool
 ClientV1.multiplayer() -> bool
 ClientV1.hud_editing() -> bool
 ClientV1.third_person() -> bool — ---- RTM-B ---- 3인칭인가
+ClientV1::FLAG_HIDE_GUI · ClientV1.hide_gui() -> bool — (engcli) F1 GUI 숨김 (정품 hideGUI). 정품 renderHand 는 이때 1인칭 손을 안 그린다 — 모드가 draw3 로 그리는 1인칭 그림도 끌 것 (flag::VIEW 그리기·draw3::arm 은 엔진이 뺌)
 struct ItemV2 { id: i16, count: u8, ench: bool, damage: i16, max_damage: i16 } — 아이템 한 칸 (8바이트)
 ItemV2::SIZE
 ItemV2::from_bytes(b: &[u8]) -> Self

@@ -25,7 +25,20 @@ Status: **Confirmed (2026-10-18, first commit of claude/mods-v3-model)**. This f
 | 24 | f32 | headPitch (degrees) |
 | 28 | f32 | swingProgress (0..1, arm swing progress) |
 
-flags bits: bit0 sneaking, bit1 sprinting, bit2 on ground, bit3 swinging, bit4 using an item (bow draw, eating, blocking), bit5 cape visible (the "Cape" option + bit 0 of that player's skin part). Remaining bits are 0.
+flags bits: bit0 sneaking, bit1 sprinting, bit2 on ground, bit3 swinging, bit4 using an item (bow draw, eating, blocking), bit5 cape visible (the "Cape" option + bit 0 of that player's skin part), bit6 slim-arm (Alex) model (sbwengine; 0 on older engines). Remaining bits are 0.
+
+### PoseV3 engine bone tail — 220 bytes after the 32 bytes (sanim, 2026-11-30)
+If the event data is longer than 32 bytes, the rest is this tail. **Old mods and old SDKs read only the first 32 bytes, so they keep working**; old hosts don't attach the tail (the new SDK's `pose::vanilla` and `walk_part` then approximate with `pose::biped`).
+It is the result of the vanilla `ModelBiped/ModelPlayer.setRotationAngles` the engine actually applied that frame, so it includes the held item (rotX·0.5 − π/10), sword blocking, bow aiming, riding pose, 1.12 gliding and 1.16 crouching/swimming — `pose::biped` doesn't know these.
+
+| Offset (from tail start) | Type | Meaning |
+|---|---|---|
+| 0 | u32 | version = 1 (don't read if different) |
+| 4 | f32×3×6 | rotation of bones 0..=5 (radians) |
+| 76 | f32×3×6 | pivots of bones 0..=5 (absolute, pixels — don't put them in the `pose_set` position; the offset is the difference from this value) |
+| 148 | f32×3×6 | the walk-swing share of the rotation = setRotationAngles (walking as is) − (limbSwingAmount 0). 0 while a liveliness animation handles walking |
+
+Host rules (sanim): if a mod gives only the inner bones (0..=5) and not their outer layers (6..=11), the outer layers follow the inner ones (copyModelAngles + position). If the body (1) changes, the cape follows by the same amount (the same rule as emotes following the body). Held items and the skull on the head follow the position offsets of the arms and head.
 
 ### EmoteV3 — data of event kind 19
 | Offset | Type | Meaning |
@@ -61,7 +74,7 @@ The host does not keep pose tables or time calculations. The mod stores only the
 
 | Function (wasm signature) | Result |
 |---|---|
-| `pose_set(bone i32, rx f32, ry f32, rz f32, px f32, py f32, pz f32) -> i32` | **Only during pose_override event handling.** Rotation rx·ry·rz (radians), position px·py·pz (pixels, 1/16 block). 0 on success, -1 if called outside or the bone index is invalid. If the same bone is called multiple times, the last value wins |
+| `pose_set(bone i32, rx f32, ry f32, rz f32, px f32, py f32, pz f32) -> i32` | **Only during pose_override event handling.** Rotation rx·ry·rz (radians), position px·py·pz = **an offset added to the vanilla pivot (rotationPoint)** (pixels, 1/16 block, 0 = vanilla pivot as is — putting the absolute pivot (-5,2,0) adds it twice; doc corrected in sbwengine). 0 on success, -1 if called outside or the bone index is invalid. If the same bone is called multiple times, the last value wins |
 | `model_load(ptr i32, len i32, tex i32) -> i32` | Reads **ModelFileV1 JSON bytes from memory** (same way v2 `image_load` reads a PNG from memory). `tex` is a handle returned by v2 `image_load`. Handle on success (≥0), -1 on failure |
 | `model_free(h i32)` | Frees a model (if attached cosmetics remain, they are detached too). Unknown handles are ignored |
 | `attach(entity i32, bone i32, model i32, ox f32, oy f32, oz f32, rx f32, ry f32, rz f32, scale f32) -> i32` | Attaches a model to an entity's bone. `ox..oz` position (pixels), `rx..rz` rotation (degrees), `scale` factor (clamped to 0.1..=4). Attach handle on success (≥0), -1 on failure. The attached model also follows that bone's pose |

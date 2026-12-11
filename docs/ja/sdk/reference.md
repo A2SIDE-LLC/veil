@@ -7,7 +7,7 @@
 - `## モジュール [import モジュール] — 説明`。角括弧があればホストの wasm import モジュール名で、なければ `mc`（デフォルト）か純粋なヘルパーです。
 - `Type.method(…)` はメソッド、`Type::new(…)` は関連関数です。`fn {a b c}` のように波括弧で束ねられているのは名前だけを示す使用頻度の低いモジュールです（シグネチャはソース参照）。
 - 説明冒頭の `(v2)`·`(v3)`·`(v4)`·`(v5)`·`(v6)`·`(v7)` はその機能が入った版です。どの abi で書くべきかは [abi.md](abi.md) を参照してください。
-- **側**：`srv*`·`container`·`store`·`body` はサーバー（isrv）フック内でのみ、`block`·`item`·`ent`·`ui2`·`fx`·`render`·`anim`·`cam`·`model`·`pose`·`sound`·`draw3` はクライアントでのみ使います。`reg`·`net`·`res`·`p4` は両方です。
+- **側**：`srv*`・`container`・`store`・`body` はサーバー（Umbra）のフックの中でだけ、`block`・`item`・`ent`・`ui2`・`fx`・`render`・`anim`・`cam`・`model`・`pose`・`sound`・`draw3` はクライアントでだけ使います。`reg`・`net`・`res`・`p4` は両側です。
 
 **一覧から意図的に除外したもの**（`sdkdoc.rs` の `SKIP`·`FORBID`）: `sys`（ホスト import 宣言）·`rt`·`json`（内部ヘルパー）、`compat`（SDK↔ABI 表、[abi.md](abi.md)）·`settings`（型付き設定表、[guides/settings.md](guides/settings.md)）·`decl`（コンテンツ表、[guides/blocks.md](guides/blocks.md)）、そして判定を変えたり入力を代替したりする側のものです。`caps`（権限機能：移動倍率·ヒットボックスなど）と `input`（キー·クリック入力）、`ctl::set_hold`·`ctl::action` は公開モッドには使えず、人間の審査が必要です（[faq.md](faq.md)）。ソースは `mods-sdk/src/caps.rs`·`input.rs`·`ctl.rs` にあります。
 
@@ -65,6 +65,7 @@ set_physics(eid: i32, flags: i32) -> bool
 mount(rider: i32, vehicle: i32) -> i32 — 0 成功 / -1 不正 / -2 他の人が搭乗中
 dismount(rider: i32) -> bool
 rider(vehicle: i32) -> Option<i32>
+vehicle(eid: i32) -> Option<i32> — このエンティティ（プレイヤー・モブ・バニラのエンティティ）が乗っている乗り物の eid。乗っていなければ None（EK-01、ホスト 0.46.17 まではない）
 set_seat(vehicle: i32, x: f32, y: f32, z: f32, flags: i32) -> bool — 座席の位置(乗り物基準、RTM playerPos と同じ意味
 input(vehicle: i32) -> Option<Input>
 overlap(min: [f64; 3], max: [f64; 3], mask: i32, cap: usize) -> Vec<i32> — ボックスに重なるエンティティ（最大 `cap`）
@@ -82,6 +83,17 @@ mode::VANILLA
 mode::FOLLOW
 mode::SEAT
 camera_set(mode: i32, offset: [f32; 3], shake: f32) -> bool
+mod set — (eng4) camera_set_flags のフラグ：set::CLIP 1 = 移した位置を壁の手前で止める
+camera_set_flags(mode: i32, offset: [f32; 3], shake: f32, flags: i32) -> bool — (eng4) camera_set ＋ フラグ。CLIP = 目 → 移した位置へバニラの 3 人称の壁光線（orientCamera の光線 8 本 ±0.1）— 元の SBW の getMaxZoom（乗り物の custom3pDistance）。エンジン mc.camera_set2
+wheel_take() -> f32 — (eng4) 前回から溜まったゲーム内のマウスホイール（行数、上 = 正、読むと 0）。画面が開いていないときにホットバーに行っていたホイールだけ
+wheel_grab() — (eng4) このフレームのゲーム内のホイールをホットバー・観戦・ズームに送らない（元の MouseScrollingEvent のキャンセル、毎フレーム world で）。入力なので人間レビュー
+camera_roll(rad: f32, flags: i32) -> bool — (sbwengine) このフレームの描画カメラを視線の軸で傾ける（ビュー行列だけ、毎フレーム mc_world で、flags 1 = 1 人称の手は傾けない）
+no_bob(flags: i32) -> bool — (sbwengine) このフレームのバニラの歩行の揺れを切る（毎フレーム mc_world で）。flags `bob::VIEW`(1) = 画面だけ・`bob::HAND`(2) = 1 人称の手だけ・両方 = 元の SBW の bobView キャンセル。被ダメージの傾き・手の遅れ・音・物理はそのまま
+frame() -> Frame — (sbwengine) このフレームの見え方：eye·feet（補間 f64）、yaw·pitch（度）、fov_options（設定の度）·fov_world（このフレームのワールド FOV 度）·fov_hand（手の FOV 度）、partial、valid。mc_world で呼ぶとこのフレームの値（player() は 1 ティック遅れ）
+lens(&Lens) -> bool — (sbwengine) スコープのレンズ拡大（元の ScopeLensShader）：画面の円（cx·cy 0..1、r = 画面の高さ比）の中だけを mag 倍に拡大、毎フレーム mc_world で、全部で 4 つ。ワールドは ctl::set_zoom(1/√倍率) ＋ レンズ √倍率 が元の方式。(6 次) cx·cy·r = 読む円（元の LensCenter·LensRadius）、描く領域 = dst_cx·dst_cy·dst_r の円 ∩ mask（draw3 flag::LENS_MASK のシルエット）∩ 読む円、world_only = draw3 flag::VIEW・手を描く前の画面を拡大（元の GeoGunRenderer の順、レンズの中に銃の部品なし）。エンジン mc.lens2
+view_add(dyaw: f32, dpitch: f32, droll: f32) -> bool — (engcli) このフレームの描画カメラの角度にだけ足す（度、yaw 正 = 右・pitch 正 = 下・roll = camera_roll 側、毎フレーム world で、モッドの合計 ±180）。バニラの Forge CameraSetup の位置 — 歩行の揺れ・被ダメージの傾き・1 人称 −0.1・照準・視線パケット・名札の向きはそのまま。画面の揺れ用
+camera_abs(pos: [f64; 3], yaw: f32, pitch: f32, roll: f32, flags: i32) -> bool — (sbwengine) 描画カメラを丸ごと（度、毎フレーム world、照準・音はそのまま、自分の体を隠す）。flags abs::NO_HAND 手なし・abs::SHOW_SELF 体を描く
+hide_ent(eid: i32) -> bool — (sbwengine) このフレームは描かない（体・影・名札・持っているもの）、-1 = 自分・ent_hidden(eid) -> bool
 sound_loop(name: &str, entity: i32, vol: f32, pitch: f32) -> Option<i32>
 sound_loop_stop(h: i32)
 
@@ -117,6 +129,8 @@ transfer(from:（i32, i32, i32）, f1: i32, to:（i32, i32, i32）, f2: i32, max
 smelt(id: i32, damage: i32) -> Option<Stack> — かまどの結果（バニラ表 + モッドかまどレシピ）
 max_stack(id: i32) -> Option<i32> — アイテムの最大個数（存在しないアイテムは None）
 fuel(id: i32, damage: i32) -> i32 — 燃料ティック（バニラの getItemBurnTime + モッドアイテム fuel）
+mod ent — (sbwengine) エンティティに付いたチェスト（ホストが保存、key = モッドの安定した番号、9×N ≤54、離れるかエンティティが消えると閉じる）。イベントは h.entity() = (key, eid)
+ent::open(player, key, bound_eid, slots, title) -> Option<i32>（≤54、バニラのチェスト画面）・ent::open_def(player, key, bound, def_json, title) -> Option<i32>（≤102 = cols×rows、定義画面 — ブロックの inventory JSON の形 ＋ gui.player·images）・make・size・get・set・viewers・close・close_for(player, key)（6 次：その人だけ閉じる — 1/0/-1）・spill(key, x, y, z)・free
 
 ## content —（v3）コンテンツチャンネルメッセージの読み書き
 fn {veh_key_bind}
@@ -141,8 +155,11 @@ fn {read_veh mod_frame read_mod_frame}
 ## ctl —（v2）操作
 set_zoom(mul: f32) — FOV 倍率（0.1..1.0, ズームのみ）
 freelook(on: bool) — カメラだけ別に回す（サーバーへの視線はそのまま）
+stop_sprint() — (engcli) 次の体の物理ティックで自分のダッシュを切る（バニラの EntityPlayerSP.setSprinting(false)、そのティックはダッシュキーを押してもオンにならない、サーバーへ STOP_SPRINTING）。切り続けるには毎ティック。入力に関わるので set_hold と同じく公開モッドは人間レビュー
 channel_send(name: &str, data: &[u8]) — プラグインチャンネル送信
 sound(name: &str, vol: f32, pitch: f32) — 自分だけに聞こえるバニラサウンド
+mod pos_flag — (eng3) set_pos の flags：pos_flag::NO_INPUT 1 = そのティックは移動・ジャンプのキーを受け付けない
+set_pos(x: f64, y: f64, z: f64, flags: i32) -> bool — (eng3) 次の体の物理ティックの終わりに、自分のプレイヤーをその位置へ（速度 0、元の SBW の DeployedWeaponHandler applyOrbit）。サーバーモッドが srvdata::allow_client_pos で開いた球の中だけ、そうでなければ false。入力に関わるので公開モッドは人間レビュー
 
 ## draw3 [mc_draw3] —（v7）3D メッシュ描画・モデルパック
 type Mat4 = [f32; 16] — 4×4 行列（列優先）
@@ -154,6 +171,23 @@ flag::ALPHA_OPAQUE — 不透明ピクセルのみ（a == 1, RTM 車両 1 パス
 flag::ALPHA_BLEND_ONLY — ブレンド、a < 1 ピクセルのみ（RTM AlphaBlend パス）
 flag::ALPHA_BLEND — ブレンド全て
 flag::ENT_NEG — draw_ent: エンティティ yaw·pitch を反転して使う (モッドがバニラエンティティに −角を送る場合、例：RTM…
+flag::HAND — (sbwengine) draw_ent：そのエンティティの 3 人称の右手（1.8 LayerHeldItem の位置）に付ける —「モッドが描く」アイテムを持った…
+flag::HAND12 — (sbwengine) HAND と同じだが 1.12 ItemInHandLayer の位置（renderItemSide の直前）
+flag::VIEW — (sbwengine 6) 1 人称のビューモデル：world_only のレンズがあれば、レンズの元をコピーした後に描く（なければ普段どおり）
+flag::LENS_MASK — (sbwengine 6) レンズのシルエット：色なしでレンズのマスクにだけ（cam::Lens.mask）
+flag::OVER_LENS — (sbwengine 7) レンズの上：レンズ合成の後・HUD の前、深度なし、レンズが描いた枠の中だけ（元の目盛り division）
+flag::HEAT — (sbwengine 11) 熱画像（pass::THERMAL）で熱く：この描画を熱源のマスクにも（層 0・1 — 銃・乗り物のエンジンなど）
+flag::ADD — (eng3) 加算合成 blendFunc(ONE, ONE)（バニラの帯電クリーパーの膜・1.20 energySwirl）、深度を書く、不透明の後。メッシュの描画だけ
+flag::ADD_ALPHA — (eng4) 光の加算 blendFuncSeparate(SRC_ALPHA, ONE, ONE, ONE)、深度を書かない（元の SBW の銃口炎 MUZZLE_FLASH_TYPE・1.20 lightning）、ADD より優先、不透明の後。メッシュの描画だけ
+ent_hand(eid: i32, kind: i32) -> Option<Mat4> — (sbwengine) 前のフレームのそのエンティティの 3 人称の右手の行列（エンティティの補間位置が基準、kind 0 = HAND・1 = HAND12 の位置）
+mod side — (sbwengine 10) arm の腕の選択：side::RIGHT 0（renderRightArm）・side::LEFT 1
+arm(side: i32, pos: [f64; 3], mat: &Mat4, rot: Option<[f32; 3]>, argb: u32, flags: i32) -> bool — (sbwengine 10) このフレームの**自分の 1 人称の腕**（自分のスキン・細い腕・袖）をこの行列に（mat = バニラの renderRightArm/1.20 renderRightHand を呼ぶ位置、rot None = バニラの休む姿勢）
+struct SkinInfo { slim, right_sleeve, left_sleeve, hd } — skin_info の結果
+skin_info() -> Option<SkinInfo> — (sbwengine 10) 自分のスキンの情報（画像ハンドル = Tex::MY_SKIN）
+const Tex::MY_SKIN — (sbwengine 10) 自分のスキンのテクスチャ（1 人称の腕と同じ画像、UV 0..1）
+block(id: i32, meta: i32, pos: [f64; 3], mat: &Mat4, bright: f32, flags: i32) -> bool — (sbwengine 10) バニラのブロックモデルひとつをこの行列に（renderBlockBrightness の位置：エンジンが Ry(90)・0..1 モデル、色 × bright、負 = そのマスのバニラの明るさ、フラグ ENT_YAW·ENT_PITCH·ENT_NEG·FULLBRIGHT、1 フレーム 1024）
+block_ent(eid: i32, id: i32, meta: i32, mat: &Mat4, bright: f32, flags: i32) -> bool — (sbwengine 10) block をそのエンティティの補間位置に（bright 負 = バニラの Entity.getBrightness、目の高さのマス）
+item(id: i32, meta: i32, pos: [f64; 3], mat: &Mat4, flags: i32) -> bool — (engcli) バニラのアイテムひとつをワールドに（平面アイテムを含む — RenderEntityItem の applyTransform(GROUND) → RenderItem.renderItem の位置、エンジンが GROUND·S(0.5)·T(−0.5)）。浮遊・回転・3D モデルの S(0.5)・倍率は mat に。光 = その位置のマス、フラグは FULLBRIGHT だけ、block と合わせて 1 フレーム 1024
 struct Vertex { pos: [f32; 3], uv: [f32; 2], normal: [f32; 3] } — 頂点：位置·UV·法線
 struct Mesh(pub i32) — メッシュハンドル
 struct Tex(pub i32) — テクスチャハンドル（`Tex::NONE` = 白）
@@ -165,6 +199,8 @@ Mesh.free()
 Mesh.info() -> Option<([f32; 6], u32, u32)> —（境界 min·max, 頂点数, 三角形数）
 Mesh.draw(tex: Tex, pos: [f64; 3], mat: Option<&Mat4>, argb: u32, flags: i32) -> bool — 今フレーム描画（mc_world 内のみ）
 Mesh.draw_ent(eid: i32, tex: Tex, mat: Option<&Mat4>, argb: u32, flags: i32) -> bool — エンティティの補間された描画位置に (flag::ENT_YAW·ENT_PITC…
+Mesh.gui(tex: Tex, rect: [f32; 4], mat: &Mat4, argb: u32, flags: i32) -> bool — (sbwengine 11) モッド画面・HUD の描画の中の 3D：今の位置（前の絵の上・後の文字の下）に GUI ピクセル行列で、rect の外は切り取り、常に最大の明るさ、フラグはアルファ·CULL·NORMAL_MODEL·NO_SHADE だけ、一度に 64 個（元の VehicleSkinScreen のボタンのプレビュー）
+gui_preview_mat(cx: f32, cy: f32, s: f32) -> Mat4 — (sbwengine 11) 元のボタンのプレビュー行列 T(cx,cy,80)·S(s,s,−s)·Rx(195°)·Ry(30°)（cy = ボタンの下 −20、s = 幅×0.3/max(箱,1)）
 Tex::NONE
 Tex::png(bytes: &[u8], smooth: bool) -> Option<Tex> — PNG（一辺 4096 まで）
 Tex.free()
@@ -199,6 +235,12 @@ model(entity: &str, model: &str, texture: &str, idle: &str, walk: &str) -> bool
 entities() -> Vec<EntityV2>
 name(id: i32) -> Option<String>
 self_id() -> Option<i32>
+team(id: i32) -> Option<String> — (sbwengine 11) そのエンティティ（自分の id なら自分）のバニラのチーム名（S3E で受け取ったチーム、Entity.getTeam — プレイヤーだけ、モブはバニラのクライアントも知らない）。なければ None
+same_team(a: i32, b: i32) -> bool — (sbwengine 11) バニラの isOnSameTeam：両方にチームがあり、同じチーム（SBW の SeekTool.IS_FRIENDLY）
+bbox(id: i32, interp: bool) -> Option<Aabb> — (sbwengine 9) バニラの getEntityBoundingBox（Aabb { min, max }、w()·h()）、interp = このフレームの補間位置。ないか自分なら None
+pick(origin: [f64; 3], dir: [f64; 3], range: f64, flags: i32) -> Pick — (sbwengine 9) レイ → 最初のエンティティ（バニラの getMouseOver のエンティティ分岐、枠 0.1F・大きな火の玉 1.0F、目が箱の中 = 0、距離 1024 まで）。Pick::None·Block{dist,hit,face}·Entity{eid,dist,hit}。face = 当たった面 0 下・1 上・2 北・3 南・4 西・5 東（バニラの EnumFacing）、古いホスト（0.46.17 まで）は pick::FACE_UNKNOWN(255) — `p.face()` が Option で返す（EK-07）
+pick_look(range: f64, flags: i32) -> Pick — (sbwengine 9) このフレームの目・視線（cam::frame）で pick。フラグ pick::BLOCKS·SKIP_VEHICLE·NO_BORDER·INTERP
+look_vec(yaw: f32, pitch: f32) -> [f64; 3] — (sbwengine 9) バニラの getVectorForRotation
 
 ## ev — ExtendVERSION 書き込みヘルパー (docs/ja/spec/extendv…
 const MOD_ID: &str = "extendversion" — ExtendVERSION モッド id
@@ -252,6 +294,7 @@ Trail.cut() — テールを切る（次の点から新しく開始）
 
 ## hud — HUD 2D 描画（座標は GUI 倍率適用後の単位）
 text(x: f32, y: f32, argb: u32, shadow: bool, s: &str) -> f32 — 文字を描画し、幅を返す
+hide_crosshair() -> bool — (sbwengine 8) このフレームのバニラの照準（＋ 1.12 の攻撃表示）を描かない。world() の中 = 同じフレーム、hud() の中 = 次のフレーム、毎フレーム呼び直す（元の VehicleCrosshairOverlay）
 rect(x0: f32, y0: f32, x1: f32, y1: f32, argb: u32) — 塗りつぶし矩形
 text_width(s: &str) -> f32 — 文字幅
 item(x: i32, y: i32, it: &crate::ItemV2) —（v2）バニラアイテムの描画 + 個数・耐久バー (RenderItem.…
@@ -271,6 +314,12 @@ equipment(entity_id: i32) -> [ItemV2; 5]
 
 ## item [mc_item] —（v5 第 4 段階）アイテムの描画
 model(name: &str, tex: &str) -> bool
+mod hand_mode — (sbwengine) hand の値
+hand_mode::{ENGINE MOD MOD_ARM}
+hand(name: &str, mode: i32) -> bool — (sbwengine) このアイテムを手に持つと、エンジンの手の描画（1・3 人称）を切る（mc_client_init の中で）
+tooltip_hover() -> Option<String> — (sbwengine 11) 今（・前のフレーム）インベントリの説明が出ているアイテムの JSON {"id","damage","count","tag"(NBT→JSON)}
+tooltip_image(cols, rows, cell, ox, oy, w, h: u32, argb: &[u32]) -> bool — (sbwengine 11) そのアイテムの説明文の下の w×h の枠に cell px のマス絵（行順、アルファ 0 は空き・元の DogTag = 16,16,4,5,5,80,80）。1 フレーム遅れ
+tooltip_image_clear() -> bool — (sbwengine 11) 外す
 
 ## keys — 操作設定の「モッド」カテゴリにキーを追加
 struct KeyId(pub u32)
@@ -310,8 +359,9 @@ client() -> ClientV1 — クライアント状態（fps、cps、ping …）
 
 ## modapi —（v3）モッド間 API
 fn {exported}
-const MAX_DATA: usize = 16 * 1024 · MAX_EXPORTS: usize = 32 · MAX_NAME: usize = 64 · MAX_DEPTH: usize = 4 · MAX_CALLS_PER_PUMP: usize = 16 · OK: u8 = 0 · E_NO_MOD: u8 = 1 · E_NO_FN: u8 = 2 · E_CYCLE: u8 = 3 · E_DEPTH: u8 = 4 · E_BUDGET: u8 = 5 · E_TOO_BIG: u8 = 6 · E_FAILED: u8 = 7
+const MAX_DATA: usize = 16 * 1024 · MAX_EXPORTS: usize = 32 · MAX_NAME: usize = 64 · MAX_DEPTH: usize = 4 · MAX_CALLS_PER_PUMP: usize = 16 · OK: u8 = 0 · E_NO_MOD: u8 = 1 · E_NO_FN: u8 = 2 · E_CYCLE: u8 = 3 · E_DEPTH: u8 = 4 · E_BUDGET: u8 = 5 · E_TOO_BIG: u8 = 6 · E_FAILED: u8 = 7 · E_PERM: u8 = 8
 fn {export reply call}
+macro mc189_public!("名前", …) — (bug22、手で追加：sdkdoc はマクロを抜き出さない) 権限なしで呼べる公開・読み取り専用の関数の表（カスタムセクション `mc189-public`）。[guides/modapi.md](guides/modapi.md#公開関数権限なしで呼べる関数)
 
 ## model —（v3）モッドモデル・装飾の取り付け・スキン・カスタムエンティティモデル
 struct Cube { from: [f32; 3], size: [f32; 3], uv: [u16; 2], pivot: [f32; 3], rot: [f32; 3], mirror: bool } — キューブ 1 つ
@@ -371,7 +421,7 @@ fn {dispatch}
 ## pose —（v3）ボーンの姿勢の上書きとエモート
 mod bone
 bone::{HEAD BODY RIGHT_ARM LEFT_ARM RIGHT_LEG LEFT_LEG HEAD_OVERLAY BODY_OVERLAY RIGHT_ARM_OVERLAY LEFT_ARM_OVERLAY RIGHT_LEG_OVERLAY LEFT_LEG_OVERLAY CAPE}
-struct Bone { rot: [f32; 3], pos: [f32; 3] }
+struct Bone { rot: [f32; 3], pos: [f32; 3] } — rot は上書き、**pos はバニラの回転中心に足すオフセット（ピクセル、0 = そのまま）**
 struct Pose { entity: i32, kind: u16, flags: u16, limb_swing: f32, limb_swing_amount: f32, age: f32, head_yaw: f32, head_pitch: f32, swing: f32 }
 Pose::SIZE
 Pose::FLAG_SNEAK
@@ -380,9 +430,10 @@ Pose::FLAG_ON_GROUND
 Pose::FLAG_SWINGING
 Pose::FLAG_USING
 Pose::FLAG_CAPE
+Pose::FLAG_SLIM — (sbwengine) 細い腕（アレックス）のプレイヤー
 Pose::{from_bytes}
-Pose.{has is_player}
-fn {set emote_play sin cos biped sqrt}
+Pose.{has is_player slim}
+fn {set emote_play sin cos biped biped_pivots sqrt} — biped の pos は 0（set にそのまま）、絶対的な回転中心は biped_pivots
 
 ## reg [mc_reg] —（v5）登録
 entity_def(json: &str) -> Option<u32> —（第 5 段階）モブ 1 体を定義 JSON で登録
@@ -395,15 +446,16 @@ creative_tab(json: &str) -> Option<u32> — クリエイティブタブ 1 個を
 
 ## render [mc_render] —（v4）レンダー
 mod pass — エフェクト名(モッド import `post_pass` とシェーダーパック `en…
-pass::{BLOOM VIGNETTE LUT FOG WATER DYN_LIGHT SHADOW}
+pass::{BLOOM VIGNETTE LUT FOG WATER DYN_LIGHT SHADOW THERMAL}
 mod uniform — uniform 名(docs/ja/spec/mods-v4-render.md…
-uniform::{BLOOM_STRENGTH BLOOM_THRESHOLD BLOOM_KNEE VIGNETTE_STRENGTH VIGNETTE_SOFTNESS LUT_MIX SATURATION CONTRAST BRIGHTNESS FOG_STRENGTH FOG_START FOG_END WATER_STRENGTH WATER_LEVEL WATER_RIPPLE LIGHT_STRENGTH SHADOW_STRENGTH}
+uniform::{BLOOM_STRENGTH BLOOM_THRESHOLD BLOOM_KNEE VIGNETTE_STRENGTH VIGNETTE_SOFTNESS LUT_MIX SATURATION CONTRAST BRIGHTNESS FOG_STRENGTH FOG_START FOG_END WATER_STRENGTH WATER_LEVEL WATER_RIPPLE LIGHT_STRENGTH SHADOW_STRENGTH THERMAL_PIXEL THERMAL_NOISE THERMAL_VIGNETTE}
 mod kind — エンティティ種別番号
 kind::mob(t: u8) -> i32 — Spawn Mob type（バニラ 1.8: 50 クリーパー … 120 村人）
 kind::object(t: u8) -> i32 — Spawn Object type（2 アイテム、10 マインカート …）
 kind::{PLAYER}
 set_pass(name: &str, on: bool) -> Result<(), ()> — ポストプロセスエフェクトのオン/オフ
 set_uniform(name: &str, v: f32) -> Result<(), ()> — ポストプロセス uniform
+thermal_filter(kinds: &[i32], ids: &[i32]) -> Result<(), ()> — (sbwengine 11) 熱画像（pass::THERMAL、元の ScopeThermalRenderer）の熱源の選択：両方空ならプレイヤー＋モブ、kinds = その kind 番号だけ、ids = そのエンティティは常に（各 64 個）。透明なエンティティは除外。uniform THERMAL_PIXEL 1.5·NOISE 0.09·VIGNETTE 0.9
 enabled() -> bool — ポストプロセスエフェクトが 1 つでも有効か（モッドが複数ならそのうち 1 つでも）
 block_model(id: u16, meta: Option<u8>, model_json: &[u8], tex: &str) -> Result<(), ()> — ブロック id:meta のモデルを v3 ModelFileV1 JSON で …
 entity_model(kind: i32, model_json: &[u8], image: i32) -> Result<(), ()> — エンティティ種別のモデルを v3 ModelFileV1 JSON + `image…
@@ -417,6 +469,7 @@ fn {image model valid_name bundle_len bundle}
 ## sound [mc_sound] —（v7）モッドサウンド
 play_at(name: &str, x: f64, y: f64, z: f64, vol: f32, pitch: f32) -> bool — その場で 1 回
 play_ui(name: &str, vol: f32, pitch: f32) -> bool — 位置なし（UI サウンドのように）
+play_tail_at(name, x, y, z, vol, pitch) -> bool・play_tail_ui(name, vol, pitch) -> bool — (sbwengine) 尾を引く音（反射音・残響）：モッドの音 96 チャンネル（バニラの 28 とは別）が埋まると先に切られ、普通の音を押し出さない。毎秒 160 で共用
 struct Loop(pub i32) — ループサウンドハンドル
 loop_on(name: &str, eid: i32, vol: f32, pitch: f32) -> Option<Loop> — エンティティに追従するループ（消えたら停止）
 loop_at(name: &str, x: f64, y: f64, z: f64, vol: f32, pitch: f32) -> Option<Loop> — 位置に固定されたループ
@@ -440,6 +493,7 @@ ev::SCHEDULED_TICK
 ev::ENTITY_INSIDE
 ev::PLACED_BY
 ev::HARVESTED
+ev::CAUGHT_FIRE
 mod face
 face::{DOWN UP NORTH SOUTH WEST EAST}
 face::OFF
@@ -480,12 +534,20 @@ entity_type(eid: i32) -> Option<String>
 entity_nbt(eid: i32) -> Option<Vec<u8>>
 entity_nbt_merge(eid: i32, nbt: &[u8]) -> bool
 summon(kind: &str, x: f64, y: f64, z_: f64, nbt: &[u8]) -> Option<i32>
-kill_silent(eid: i32) -> bool
+kill_silent(eid: i32) -> bool — (eng4) 矢・経験値オーブも消す（PROJECTILE_HIT の中でその矢なら、命中・移動なしで終わる）
 teleport_to(eid: i32, x: f64, y: f64, z_: f64, yaw: f32, pitch: f32) -> bool
 set_motion(eid: i32, mx: f64, my: f64, mz: f64) -> bool
+reset_hurt_resist(eid: i32) -> bool
+set_fire_ticks(eid: i32, ticks: i32) -> bool — (eng3) 矢にも（火矢：当たった相手は 5 秒・(eng4) 火矢が TNT に触れると着火）。(eng4) PROJECTILE_HIT イベントの中でも、その矢の entity().fire が見えて変更できる
+set_fall_distance(eid: i32, d: f32) -> bool
+absorption(eid: i32) -> Option<f32>
+set_absorption(eid: i32, v: f32) -> bool
 hurt(eid: i32, amount: f32, src: i32, by: i32) -> bool
+allow_client_pos(player: i32, x: f64, y: f64, z_: f64, r: f32) -> bool — (eng3) そのプレイヤーのクライアントに、中心・半径 r（≤ 4、0 = 閉じる）の球の中で ctl::set_pos を許可
 heal_entity(eid: i32, amount: f32) -> bool
 potion(eid: i32, id: i32, secs: i32, amp: i32, hide_particles: bool) -> bool
+potion_ticks(eid: i32, id: i32, ticks: i32, amp: i32, hide_particles: bool) -> bool — (sbwengine 7) バニラの PotionEffect のティックそのまま（20 ティック = 1 秒）、ticks 0 = 消す
+effects(eid: i32) -> Option<Vec<Effect>> — (sbwengine 8) かかっている効果を id 順に（Effect { id, ticks 残りティック, amp, ambient, particles }）、プレイヤー・モブ、生き物でなければ None
 custom_name(eid: i32, v: &str) -> bool
 equipment(eid: i32, slot: i32) -> Option<Vec<u8>>
 set_equipment(eid: i32, slot: i32, item: &[u8]) -> bool
@@ -509,6 +571,8 @@ score_set(objective: &str, who: &str, v: i32) -> bool
 score_add(objective: &str, who: &str, v: i32) -> bool
 score_get(objective: &str, who: &str) -> Option<i32>
 team_join(team_name: &str, who: &str, join: bool) -> bool
+team_of(eid: i32) -> Option<String> — (sbwengine 11) バニラの Entity.getTeam（プレイヤー = 名前、モブ = UUID で探す）。チームなし・ないエンティティ = None
+same_team(a: i32, b: i32) -> Option<bool> — (sbwengine 11) バニラの isOnSameTeam（1.20 isAlliedTo）。片方でもチームなし = false、ないエンティティ = None
 op(eid: i32) -> i32
 set_op(eid: i32, on: bool) -> bool
 player_data(eid: i32) -> Option<Vec<u8>>
@@ -519,6 +583,7 @@ enchant_level(eid: i32, slot: i32, name_: &str) -> i32
 world_time() -> i64
 set_world_time(t: i64) -> bool
 set_weather(kind: i32, ticks: i32) -> bool
+weather() -> (f32, f32)
 game_rule(n: &str) -> Option<String>
 set_game_rule(n: &str, v: &str) -> bool
 world_spawn() -> Option<(i32, i32, i32)>
@@ -565,11 +630,11 @@ kind::CHUNK_POPULATE — [cx, cz] — バニラの populate（装飾）の後（
 kind::TICK_START — [ティック]（POST のみ）
 kind::TICK_END — [ティック]（POST のみ）
 kind::PROJECTILE_HIT — [矢 eid, 発射した eid, 当たった eid(-1), bx,by,bz, 1 エンティティ/2 ブロック]
-kind::EXPLOSION — [所有者 eid, x,y,z, size, 破壊するか ✎(0/1)] list=壊れるブロック ✎（部分集合）
+kind::EXPLOSION — [持ち主 eid(TNT=着火した者), x,y,z, size, 壊す ✎(0/1), 引き起こした eid] list=壊れるマス ✎(部分集合)
 kind::CMD_RUN —（購読なし・このモッドのみ）[eid, 自コマンド番号] data=引数列
 kind::CMD_COMPLETE —（購読なし・このモッドのみ）[eid, 自コマンド番号] data=現在まで入力された行（`/` なし、コマンド名を含む）
 kind::NET_RECV —（購読なし・このモッドのみ）[eid] data=クライアント側が送ったバイト（mc_net）
-struct Event { kind: i32, phase: i32, cancellable: bool, cancelled: bool, nums: Vec<f64>, data: Vec<u8>, list: Vec<(i32, i32, i32)> } — 1 つのイベント（isrv が渡したバイトを復号したもの）
+struct Event { kind: i32, phase: i32, cancellable: bool, cancelled: bool, nums: Vec<f64>, data: Vec<u8>, list: Vec<(i32, i32, i32)> } — ひとつのイベント（Umbra が渡したバイト列を解いたもの）
 Event.num(k: usize) -> f64
 Event.int(k: usize) -> i32
 Event.text() -> &str
@@ -591,12 +656,16 @@ ev::USE
 ev::HIT_ENTITY
 ev::USE_ON_BLOCK
 ev::USING
+ev::CRAFT — (eng3) このアイテムが結果になるクラフトが成立したとき（`craft`）
 struct Hook { ev: i32, item: u32, eid: i32, x: i32, y: i32, z: i32, c: i32, damage: i32 } — フック 1 回分の内容
 held(eid: i32) -> Option<(i32, u8, i32)>
 damage_held(eid: i32, n: i32) -> bool
 consume_held(eid: i32, n: i32) -> i32
 give(eid: i32, item: i32, count: u8, meta: i32) -> bool
 num(name: &str) -> Option<i32>
+craft_slot(slot: i32) -> Option<(i32, u8, i32)> — (eng3) craft フックの中でクラフト欄のひとつ（アイテム、個数、ダメージ値）
+craft_nbt(slot: i32) -> Option<Vec<u8>> — (eng3) craft フックの中でそのマスの NBT tag
+craft_out(damage: Option<i32>) -> i32 — (eng3) craft フックが返す値（Some(d) = ダメージ値 d・None = 結果なし・0 = そのまま）
 
 ## srvpack [mc_srv_pack] —（rtmpack, v7）サーバーモッドパックの読み取り
 packs() -> Vec<String> — サーバーパックフォルダーの zip/jar 名（ソート済み）
@@ -627,6 +696,7 @@ ClientV1.gui_open() -> bool
 ClientV1.multiplayer() -> bool
 ClientV1.hud_editing() -> bool
 ClientV1.third_person() -> bool — ---- RTM-B ---- 三人称かどうか
+ClientV1::FLAG_HIDE_GUI · ClientV1.hide_gui() -> bool — (engcli) F1 で GUI 非表示（バニラの hideGUI）。バニラの renderHand はこのとき 1 人称の手を描かない — モッドが draw3 で描く 1 人称の絵も切ること（flag::VIEW の描画・draw3::arm はエンジンが外す）
 struct ItemV2 { id: i16, count: u8, ench: bool, damage: i16, max_damage: i16 } — アイテム 1 スロット（8 バイト）
 ItemV2::SIZE
 ItemV2::from_bytes(b: &[u8]) -> Self

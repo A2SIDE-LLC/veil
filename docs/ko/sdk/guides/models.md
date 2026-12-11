@@ -2,7 +2,7 @@
 
 플레이어에게 모자·날개·꼬리를 붙이고, 팔·다리 자세를 바꾸고, 스킨·망토를 바꾼다. 전부 **그리기 전용**이다. 히트박스·충돌·물리·서버로 가는 위치와 시선은 정품 그대로라서, 판정에 이득이나 손해를 주지 못한다. 남에게 보이는 치장은 서버 채널(`gesshoku:cosm`) 몫이다. 모드 혼자서는 **내 화면**에서만 바뀐다.
 
-`abi = 3` 이상이다. 이 장의 모든 모드는 `mc189_mod!(…, abi = 3, …)`.
+판 3 이상이다. `veil_mod!` 에 `main` 만 두면 매크로가 4 를 골라 이 장의 기능을 다 쓸 수 있다 (옛 길이면 `mc189_mod!(…, abi = 3, …)`).
 
 ## 한눈에
 
@@ -17,20 +17,16 @@
 
 ## 모델 붙이기
 
-모델은 큐브 목록(`ModelFileV1`)이다. 코드로 만들거나 `.json` 파일을 `mc189_res!` 에 넣고 `res::model` 로 읽는다. 텍스처는 PNG 를 `mc189_res!` 에 넣고 `res::image("hat.png")` 로 핸들을 얻는다. 단위는 **픽셀**(1/16 블록).
+모델은 큐브 목록(`ModelFileV1`)이다. 코드로 만들거나 `.json` 파일을 자원 묶음(`veil_mod!` 의 `res:` 칸, 옛 길 `mc189_res!`)에 넣고 `res::model` 로 읽는다. 텍스처는 PNG 를 `mc189_res!` 에 넣고 `res::image("hat.png")` 로 핸들을 얻는다. 단위는 **픽셀**(1/16 블록).
 
 아래는 머리 위에 모자를 얹는 모드다.
 
 <!-- snip:model_hat -->
 ```rust
 #![no_std]
-extern crate alloc;
-
+use mc189_mod_sdk::prelude::*;
 use mc189_mod_sdk::model::{self, attach, detach, Cube, Model, Place};
 use mc189_mod_sdk::pose::bone;
-use mc189_mod_sdk::{ents, mc189_mod, res, sub, subscribe, Mod};
-
-mc189_mod_sdk::mc189_res!("hat.png" => include_bytes!("hat.png"));
 
 struct Hat {
     model: Option<i32>,
@@ -76,8 +72,15 @@ impl Mod for Hat {
     }
 }
 
-mc189_mod!(Hat, abi = 3, id = "hat", name = "모자", version = "1.0.0",
-           description = "머리에 모자 (보이는 것만)", authors = ["me"]);
+veil_mod! {
+    id: "hat",
+    name: "모자",
+    version: "1.0.0",
+    description: "머리에 모자 (보이는 것만)",
+    authors: ["me"],
+    main: Hat,
+    res: ["hat.png" => include_bytes!("hat.png")],
+}
 ```
 
 - `Place { offset, rot, scale }`: 위치는 픽셀, 회전은 **도**, `scale` 은 0.1..=4 로 잘린다. `Place::default()` 는 제자리·무회전·1배.
@@ -128,7 +131,7 @@ impl CapeCustom {
 
 ## Blockbench 애니메이션
 
-`anim` 모듈은 `.bbmodel`(또는 `.glb`)과 Bedrock `.animation.json` 클립으로 뼈대 애니메이션을 만든다. 모델을 올리고 `Actor` 를 만들어 플레이어 정품 뼈에 붙이면 몸을 따라 움직인다. `Actor::play(클립, 페이드 초, 재시작)` 으로 전환하고, `layer` 로 두 클립을 섞을 수 있다. `abi = 4` 다. 예제 `anim_tail`(몸에 꼬리, idle·wag·run).
+`anim` 모듈은 `.bbmodel`(또는 `.glb`)과 Bedrock `.animation.json` 클립으로 뼈대 애니메이션을 만든다. 모델을 올리고 `Actor` 를 만들어 플레이어 정품 뼈에 붙이면 몸을 따라 움직인다. `Actor::play(클립, 페이드 초, 재시작)` 으로 전환하고, `layer` 로 두 클립을 섞을 수 있다. 판 4 다 (`veil_mod!` 기본). 예제 `anim_tail`(몸에 꼬리, idle·wag·run).
 
 <!-- src:mods-examples/anim_tail/src/lib.rs -->
 ```rust
@@ -147,7 +150,7 @@ impl CapeCustom {
 - **`pose::set` 이 -1**: `Event::Pose` 처리 밖에서 불렀거나, 몹에 6..12번 뼈를 썼거나, 한 이벤트에서 12번을 넘었다.
 - **붙인 모델이 가끔 안 보인다**: 한 프레임 붙임 큐브 16384개를 넘었다.
 - **모델이 뒤집히거나 안 맞는다**: 회전 단위(attach 는 도, pose 는 라디안)와 모델 큐브 기준점을 본다. 정품 머리 상자는 (-4, -8, -4) 크기 8×8×8 이다.
-- **`res::image` 가 None**: 이름이 `mc189_res!` 와 다르거나 PNG 가 아니다. `image_load` 그림은 모드당 16장까지다 (`ui2` 를 쓰는 모드는 64장이라고 `docs/mods.md` 에 적혀 있으나 소스로 확인하지 못했다, 미확인).
+- **`res::image` 가 None**: 이름이 `mc189_res!` 와 다르거나 PNG 가 아니다. `image_load` 그림은 모드당 16장까지다 (`ui2` 를 쓰는 모드는 64장이라고 `docs/ko/spec/mods-overview.md` 에 적혀 있으나 소스로 확인하지 못했다, 미확인).
 - **스킨·망토 교체가 남에게 안 보인다**: 모드는 내 화면만 바꾼다. 남에게 보이려면 서버 치장 채널이 필요하다.
 
 참고 예제: `top_hat`, `wings`, `emote_wave`, `cape_custom`, `hd_skin`, `smooth_anim`, `anim_tail`.

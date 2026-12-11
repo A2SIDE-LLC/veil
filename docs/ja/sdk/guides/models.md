@@ -2,7 +2,7 @@
 
 プレイヤーに帽子・翼・尻尾を付け、腕・足の姿勢を変え、スキン・マントを変更します。すべて **描画専用** です。ヒットボックス・衝突・物理・サーバーに送られる位置と視線はバニラのままであるため、判定に有利や不利を与えることはできません。他人に見える装飾はサーバーチャンネル（`gesshoku:cosm`）の役割です。モッド単体では **自分の画面** でしか変わりません。
 
-`abi = 3` 以上です。この章のすべてのモッドは `mc189_mod!(…, abi = 3, …)` です。
+版 3 以上です。`veil_mod!` に `main` だけを置けばマクロが 4 を選び、この章の機能をすべて使えます（旧方式なら `mc189_mod!(…, abi = 3, …)`）。
 
 ## 一覧
 
@@ -17,20 +17,16 @@
 
 ## モデルを付ける
 
-モデルはキューブのリスト（`ModelFileV1`）です。コードで作るか、`.json` ファイルを `mc189_res!` に入れて `res::model` で読みます。テクスチャは PNG を `mc189_res!` に入れ、`res::image("hat.png")` でハンドルを取得します。単位は **ピクセル**（1/16 ブロック）です。
+モデルはキューブのリスト（`ModelFileV1`）です。コードで作るか、`.json` ファイルをリソースバンドル（`veil_mod!` の `res:` 欄、旧方式は `mc189_res!`）に入れて `res::model` で読み込みます。テクスチャは PNG を `mc189_res!` に入れ、`res::image("hat.png")` でハンドルを得ます。単位は**ピクセル**（1/16 ブロック）です。
 
 以下は頭の上に帽子を載せるモッドです。
 
 <!-- snip:model_hat -->
 ```rust
 #![no_std]
-extern crate alloc;
-
+use mc189_mod_sdk::prelude::*;
 use mc189_mod_sdk::model::{self, attach, detach, Cube, Model, Place};
 use mc189_mod_sdk::pose::bone;
-use mc189_mod_sdk::{ents, mc189_mod, res, sub, subscribe, Mod};
-
-mc189_mod_sdk::mc189_res!("hat.png" => include_bytes!("hat.png"));
 
 struct Hat {
     model: Option<i32>,
@@ -76,8 +72,15 @@ impl Mod for Hat {
     }
 }
 
-mc189_mod!(Hat, abi = 3, id = "hat", name = "帽子", version = "1.0.0",
-           description = "頭に帽子 (見た目だけ)", authors = ["me"]);
+veil_mod! {
+    id: "hat",
+    name: "帽子",
+    version: "1.0.0",
+    description: "頭に帽子（見た目だけ）",
+    authors: ["me"],
+    main: Hat,
+    res: ["hat.png" => include_bytes!("hat.png")],
+}
 ```
 
 - `Place { offset, rot, scale }`: 位置はピクセル、回転は**度**、`scale` は 0.1..=4 に切り詰められます。`Place::default()` はその場・無回転・1 倍です。
@@ -128,7 +131,7 @@ impl CapeCustom {
 
 ## Blockbench アニメーション
 
-`anim` モジュールは `.bbmodel`（または `.glb`）と Bedrock `.animation.json` クリップでスケルトンアニメーションを作成します。モデルをロードして `Actor` を作成し、プレイヤーのバニラボーンにアタッチすると、体に追従して動きます。`Actor::play(クリップ, フェード秒, 最初から再生)` で切り替え、`layer` で 2 つのクリップをブレンドできます。`abi = 4` です。サンプルは `anim_tail`（体に尻尾、idle・wag・run）。
+`anim` モジュールは `.bbmodel`（または `.glb`）と Bedrock の `.animation.json` クリップで骨格アニメーションを作ります。モデルを読み込んで `Actor` を作り、プレイヤーのバニラのボーンに付けると体に合わせて動きます。`Actor::play(クリップ, フェード秒, 再始動)` で切り替え、`layer` で 2 つのクリップを混ぜられます。版 4 です（`veil_mod!` の既定）。サンプル `anim_tail`（体にしっぽ、idle・wag・run）。
 
 <!-- src:mods-examples/anim_tail/src/lib.rs -->
 ```rust
@@ -147,7 +150,7 @@ impl CapeCustom {
 - **`pose::set` が -1**: `Event::Pose` 処理の外で呼んだか、モブに 6..12 番のボーンを使ったか、1 イベントで 12 個を超えました。
 - **アタッチしたモデルが時々見えない**：1 フレームのアタッチキューブ 16384 個を超えました。
 - **モデルが反転する、または合わない**：回転単位（attach は度、pose はラジアン）とモデルのキューブ基準点を確認してください。バニラの頭のボックスは（-4, -8, -4）、サイズ 8×8×8 です。
-- **`res::image` が None**: 名前が `mc189_res!` と異なるか、PNG ではありません。`image_load` の画像はモッドあたり最大 16 枚です（`ui2` を使うモッドは 64 枚と `docs/mods.md` に記載されていますが、ソースでは確認できていません、未確認）。
+- **`res::image` が None**：名前が `mc189_res!` と違うか、PNG ではありません。`image_load` の画像はモッドごとに 16 枚までです（`ui2` を使うモッドは 64 枚と `docs/ja/spec/mods-overview.md` に書かれていますが、ソースでは確認できていません。未確認）。
 - **スキン・マントの変更が他人に見えない**：モッドは自分の画面だけを変更します。他人に見せるにはサーバーの装飾チャンネルが必要です。
 
 参考になるサンプル：`top_hat`, `wings`, `emote_wave`, `cape_custom`, `hd_skin`, `smooth_anim`, `anim_tail`。

@@ -1412,7 +1412,12 @@ mod tests {
             let (mut s, i, _) = load(n, Host::default()).unwrap();
             init(&mut s, &i);
             assert_eq!(s.data().image_loads.len(), 1, "{n}");
-            assert_eq!(s.data().skins, vec![(kind, 0)], "{n}");
+            if n == "hd_skin" {
+                // 버그 #15: 켜기만 하면 내 스킨 그대로 (예시 HD 스킨은 키로)
+                assert_eq!(s.data().skins, vec![(kind, -1)], "{n}: 처음엔 정품 스킨");
+                press(&mut s, &i, key);
+            }
+            assert_eq!(s.data().skins.last(), Some(&(kind, 0)), "{n}");
             press(&mut s, &i, key);
             assert_eq!(s.data().skins.last(), Some(&(kind, -1)), "{n}: 정품 복구");
             press(&mut s, &i, key);
@@ -1547,20 +1552,64 @@ mod tests {
         let (mut s, i, _) = load("smooth_anim", Host::default()).unwrap();
         init(&mut s, &i);
         assert_eq!(s.data().sub, 1 << 11);
-        // 플레이어: 6뼈 + 겉옷 6
-        pose(&mut s, &i, &pose_bytes(ME, 0xFFFF, 1 << 2, 1.0, 1.0, 0.0));
+        // 옛 엔진 (꼬리 없음): pose::biped 어림. 플레이어: 6뼈 + 겉옷 6. ls 0 이면 윗몸 기울임(sin 0) 없음
+        pose(&mut s, &i, &pose_bytes(ME, 0xFFFF, 1 << 2, 0.0, 1.0, 0.0));
         let p = s.data().pose_sets.clone();
         assert_eq!(p.iter().map(|x| x.0).collect::<Vec<_>>(), (0..12).collect::<Vec<_>>());
-        // 정품 bbj: rightArm.rotX = cos(ls·0.6662 + π)·2·lsa·0.5 → ×1.3
-        let want = (1.0f32 * 0.6662 + std::f32::consts::PI).cos() * 2.0 * 1.0 * 0.5 * 1.3;
+        // 정품 bbj: rightArm.rotX = cos(ls·0.6662 + π)·2·lsa·0.5 → 걷기 몫만 ×1.3
+        let want = (0.0f32 * 0.6662 + std::f32::consts::PI).cos() * 2.0 * 1.0 * 0.5 * 1.3;
         assert!((p[2].1[0] - want).abs() < 1e-4, "{} vs {want}", p[2].1[0]);
         assert_eq!(p[8].1, p[2].1, "소매 = 팔");
-        // 정품 팔 위치 (-5, 2, 0)
-        assert_eq!(&p[2].1[3..], &[-5.0, 2.0, 0.0]);
+        // pos 는 정품 회전점에 더할 오프셋 — 기울임·비틀기 없으면 0 (옛 wasm 은 절대 회전점 (-5,2,0) 을 넣어 팔이 몸에서 떨어졌다)
+        assert_eq!(&p[2].1[3..], &[0.0, 0.0, 0.0]);
+        assert_eq!(&p[4].1[3..], &[0.0, 0.0, 0.0]);
         // 좀비 (플레이어 아님): 6뼈만
         s.data_mut().pose_sets.clear();
         pose(&mut s, &i, &pose_bytes(9, 54, 0, 0.0, 0.0, 0.0));
         assert_eq!(s.data().pose_sets.len(), 6);
+    }
+
+    /// 엔진 꼬리(sanim): 칼 든 팔(정품 rotX·0.5 − π/10)·막기(rotY −π/6) 는 그대로, 걷기 몫만 1.3배, 걸으면 윗몸이 엉덩이 둘레로 같이 돈다
+    #[test]
+    #[ignore = "이 저장소에 없는 예제 모드(wasm)가 필요하다"]
+    fn smooth_anim_은_엔진_꼬리_위에_얹는다() {
+        let (mut s, i, _) = load("smooth_anim", Host::default()).unwrap();
+        init(&mut s, &i);
+        let mut rot = [[0.0f32; 3]; 6];
+        let mut walk = [[0.0f32; 3]; 6];
+        rot[2] = [-0.8, -0.5235988, 0.1];
+        walk[2] = [0.2, 0.0, 0.0];
+        rot[4] = [0.6, 0.0, 0.0];
+        walk[4] = [0.6, 0.0, 0.0];
+        let pv = [[0.0, 0.0, 0.0], [0.0, 0.0, 0.0], [-5.0, 2.0, 0.0], [5.0, 2.0, 0.0], [-1.9, 12.0, 0.1], [1.9, 12.0, 0.1]];
+        let mut b = pose_bytes(ME, 0xFFFF, 1 << 2 | 1 << 4, 0.0, 0.5, 0.0);
+        b.extend_from_slice(&1u32.to_le_bytes());
+        for t in [&rot, &pv, &walk] {
+            for v in t.iter() {
+                for f in v {
+                    b.extend_from_slice(&f.to_le_bytes());
+                }
+            }
+        }
+        pose(&mut s, &i, &b);
+        let p = s.data().pose_sets.clone();
+        assert!((p[2].1[0] - (-0.8 + 0.2 * 0.3)).abs() < 1e-5, "든 팔 = 정품 + 걷기 몫 0.3배: {:?}", p[2].1);
+        assert!((p[2].1[1] + 0.5235988).abs() < 1e-6, "막기 rotY 그대로");
+        assert!((p[4].1[0] - 0.6 * 1.3).abs() < 1e-5, "다리 = 걷기 몫 1.3배");
+        assert_eq!(&p[2].1[3..], &[0.0; 3], "ls 0: 기울임 없음 → 회전점 그대로");
+        // ls 를 바꿔 기울이면 윗몸 넷이 같은 각도(Z)로, 다리는 그대로
+        s.data_mut().pose_sets.clear();
+        b[8..12].copy_from_slice(&2.0f32.to_le_bytes());
+        pose(&mut s, &i, &b);
+        let q = s.data().pose_sets.clone();
+        let z = q[1].1[2];
+        assert!(z.abs() > 0.01, "몸이 기운다");
+        for k in [0usize, 2, 3] {
+            assert!((q[k].1[2] - (rot[k][2] + z)).abs() < 1e-5, "뼈 {k} 도 같이 기운다");
+        }
+        assert_eq!(q[4].1[2], 0.0, "다리는 안 기운다");
+        // 몸 회전점(0,0,0)은 엉덩이(0,12,0) 둘레로 옮겨진다: x = 12·sin(z)
+        assert!((q[1].1[3] - 12.0 * z.sin()).abs() < 1e-3, "{:?}", q[1].1);
     }
 
     fn vehicle_kinds(names: &[&str]) -> Vec<u8> {
@@ -1745,7 +1794,7 @@ mod tests {
             i.get_typed_func::<f32, ()>(&mut s, "mc_world").unwrap();
             let j = String::from_utf8(custom_section(&bytes, "mc189-mod").expect("mc189-mod 섹션")).unwrap();
             assert_eq!(json_field(&j, "id"), n);
-            assert!(j.contains("\"sdk\":\"0.4.0\"") && j.contains("\"caps\":[]"), "{j}");
+            assert!(j.contains("\"sdk\":\"0.5.2\"") && j.contains("\"caps\":[]"), "{j}");
             assert!(s.data().res.iter().any(|(r, _)| r.ends_with(".ogg")), "{n}: 소리 자원");
         }
     }

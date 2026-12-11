@@ -17,15 +17,13 @@ For the full shape using zoom and freelook keys, see the `zoom_sprint` excerpt i
 
 - The current host only accepts `mode::VANILLA`(0) (check `camera_set` in `src/mods/host.rs`). `FOLLOW` and `SEAT` return -1.
 - **You must call it every frame to keep it applied.** Frames without a call use the vanilla camera. That's why it is called from `world(partial)` (`sub::WORLD`), not `hud`. The host clears the camera just before `mc_world`.
-- The offset is applied to the render matrix. For `shake`, the host only stores the value and does not use it in rendering yet (as of 6.7 in `docs/mods.md`; not re-verified in this document). For screen shake, use `fx::camera_shake(strength, ticks)` ([effects.md](effects.md)).
+- The offset is applied to the render matrix. The host only stores `shake` and does not use it in rendering yet (based on 6.7 of `docs/en/spec/mods-overview.md`; not re-verified for this document). If you need screen shake, use `fx::camera_shake(strength, ticks)` ([effects.md](effects.md)).
 
 <!-- snip:cam_min -->
 ```rust
 #![no_std]
-extern crate alloc;
-
+use mc189_mod_sdk::prelude::*;
 use mc189_mod_sdk::cam::{self, mode};
-use mc189_mod_sdk::{mc189_mod, sub, subscribe, Mod};
 
 struct Lift;
 
@@ -42,8 +40,14 @@ impl Mod for Lift {
     }
 }
 
-mc189_mod!(Lift, abi = 3, id = "cam_lift", name = "Camera Lift", version = "1.0.0",
-           description = "Raises the rendering camera slightly", authors = ["me"]);
+veil_mod! {
+    id: "cam_lift",
+    name: "Camera Lift",
+    version: "1.0.0",
+    description: "Raises the rendering camera slightly",
+    authors: ["me"],
+    main: Lift,
+}
 ```
 
 ## Repeating Sounds

@@ -151,6 +151,7 @@ mc189_mod_v5!(id = "…", …, common = common,
 ## 7. Bundles & Policy (connected to v6a)
 
 - Bundle names: server-side `server` (`mc_srv_data`, `mc_srv_event`, `mc_net.send_to`), client-side `mc_net` = `net`.
+- ---- modgroups (11-26) ---- All three were put into `v6::MODULES` as `server` (including the client's `mc_net.send` — the group `net` is reserved for outside networking `mc_http` and is outside LEGACY, so old mods without groups would be refused at link time). Now using any of these three adds server to "what it uses", and it is not auto-approved (human review).
 - The client linker fills server-only imports with **traps**. Actual policy checks (approval, allow-all, hash lists, per-feature permissions) must be attached under these bundle names after merging v6a (`mc_v6`/policy) — this lane only went as far as link rejection and traps.
 
 ## 8. Unverified

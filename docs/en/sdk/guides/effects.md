@@ -8,13 +8,13 @@
 |---|---|---|
 | Vanilla particles (flame, heart, magic...) | `fx::particles`, `fx::particle1`, `fx::particle_tinted` | 4 |
 | One vanilla sound (local only) | `ctl::sound("random.orb", volume, pitch)` | 2 |
-| Your own sound files (.ogg) | Bundle with `mc189_res!`, then `fx::sound_at` / `fx::sound_ui` | 4 |
+| Your own sound files (.ogg) | Put them in the resource bundle (`res:` field) and use `fx::sound_at` · `fx::sound_ui` | 4 |
 | Beams, sword trails | `fx::beam_line`, `fx::Trail` | 4 |
 | Screen flash, shake | `fx::tint`, `fx::camera_shake` | 4 |
 | Bloom, vignette, color grading, fog, dynamic lighting | `render::set_pass` / `set_uniform` / `light` | 4 |
 | Server-played sounds, looping sounds following an entity | `body::sound` (server), `sound::loop_on` (client) | 7 |
 
-`fx` and `render` are `abi = 4`. An abi 4 mod that does not specify `groups` implicitly uses `fx` and `render`. The moment you specify `groups`, you must list **all** groups you use (`fx`, `render`).
+`fx` and `render` are version 4 (with only `main` in `veil_mod!`, it's 4). A version 4 mod that does not declare `groups` uses `fx` and `render` implicitly. The moment you declare `groups`, you must list **all** the groups you use (`fx`, `render`).
 
 ## Minimal Example
 
@@ -23,10 +23,8 @@ Particles + sound + screen flash on a single key press.
 <!-- snip:fx_min -->
 ```rust
 #![no_std]
-extern crate alloc;
-
+use mc189_mod_sdk::prelude::*;
 use mc189_mod_sdk::v4::{Argb, Vec3};
-use mc189_mod_sdk::{ctl, fx, keys, mc189_mod, player, sub, subscribe, Mod};
 
 struct Burst {
     key: keys::KeyId,
@@ -54,8 +52,14 @@ impl Mod for Burst {
     }
 }
 
-mc189_mod!(Burst, abi = 4, id = "burst", name = "Bang", version = "1.0.0",
-           description = "Particles and sound on a single key press", authors = ["me"]);
+veil_mod! {
+    id: "burst",
+    name: "Pop",
+    version: "1.0.0",
+    description: "Particles and a sound on one key press",
+    authors: ["me"],
+    main: Burst,
+}
 ```
 
 Particle names are the vanilla S2A names (`flame` `crit` `magicCrit` `reddust` `spell` `portal` `heart` ...). When `count == 1`, `vel` is the velocity; for multiple particles, `vel` is the spread (Gaussian radius) and `speed` is the velocity magnitude. Like vanilla, they are not rendered beyond 16 blocks or when the "Particles: Minimal" setting is on.
@@ -64,7 +68,7 @@ Limits: 2000 particles per second (64 at once), 20 sounds per second, 256 simult
 
 ## My Sound Files
 
-Only use `.ogg` files you created yourself (see [faq.md](../faq.md)). Embed them in the mod with `mc189_res!` and play them by name.
+Use only `.ogg` files you made yourself ([faq.md](../faq.md)). Put them inside the mod as a resource bundle (`res: ["zap.ogg" => include_bytes!("zap.ogg")]` in `veil_mod!`, or `mc189_res!` as below in the old way) and call them by name.
 
 <!-- src:mods-examples/fx_spell/src/lib.rs -->
 ```rust
@@ -81,7 +85,7 @@ mc189_mod_sdk::mc189_res!("zap.ogg" => include_bytes!("zap.ogg"));
         let _ = fx::particles("flame", at, [0.15, 0.6, 0.15], 24, 0.02);
 ```
 
-Volume is clamped to 0..1, pitch to 0.5..2. Bundle limits: 8 MiB total, 512 entries, 64 characters per name (`mc189_res!` may be used only once per mod).
+Volume is clamped to 0..1 and pitch to 0.5..2. Bundle limits: 8 MiB, 512 entries, names up to 64 characters (one resource bundle per mod — either the `res:` field or `mc189_res!`, not both).
 
 In `no_std`, `f64::sin`/`cos` are unavailable. For loops and spiral shapes, approximate them yourself as in the `fx_spell` example, or use `pose::sin`/`pose::cos` (f32).
 
@@ -114,13 +118,13 @@ A single dynamic light: `render::light(at, color, radius, ticks)`.
 
 ## abi 7 sound (v5 template)
 
-`mc_sound`(client) and `body::sound`(server) are only linked when the mod is `mc_abi() == 7`. This version can only be built with `mc189_mod_v5!(abi = 7, …)` (`mc189_mod!` does not accept abi 7). A sound name is the `.ogg` name in the mod bundle, and looping starts with `sound::loop_on(name, eid, volume, pitch)` and keeps going until stopped with `Loop::stop()`. There is no need to call it again every frame. Example: `mods-examples/rtm`. The code in this line has not been compile-checked in this document (unverified).
+`mc_sound` (client) and `body::sound` (server) are linked only for `mc_abi() == 7` mods. You get this version by writing `abi: 7` in `veil_mod!` (in the old way only `mc189_mod_v5!(abi = 7, …)` works; `mc189_mod!` does not accept abi 7). The macro can't see function bodies, so it never picks 7 on its own. Sound names are the `.ogg` names in the mod's bundle; a loop starts with `sound::loop_on(name, eid, volume, pitch)` and keeps playing until you stop it with `Loop::stop()`. You don't need to call it again every frame. Example: `mods-examples/rtm`. The code on this line was not compile-checked for this document (unverified).
 
 ## Common pitfalls
 
-- **Using `fx` in an abi 3 or lower mod gets the load rejected**: bump to `abi = 4`.
+- **Using `fx` in a version 3 or lower mod makes the load fail**: with `veil_mod!`, delete the `abi:` field (it picks 4). In the old way, `abi = 4`.
 - **Particles are not visible**: they are outside 16 blocks, or the particle setting is "Minimal". Also check that the coordinates are in the same unit (blocks) as your position (`player()`).
-- **No sound plays**: `ctl::sound` takes vanilla sound names (`random.orb` etc.). Your own .ogg goes through `fx::sound_at`. The name must match the `mc189_res!` name including the extension.
+- **No sound**: `ctl::sound` takes vanilla sound names (`random.orb`, etc.). Your own .ogg uses `fx::sound_at`. The name must match the resource bundle name including the extension.
 - **Err keeps appearing**: you exceeded the per-second limit. Do not spawn many per frame; throttle to tick granularity.
 
 Reference examples: `fx_spell`, `fx_trail`, `render_glow`.

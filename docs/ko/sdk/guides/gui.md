@@ -4,9 +4,9 @@
 
 | 하고 싶은 일 | 방법 | 모드 틀 |
 |---|---|---|
-| 사용자가 열어 보는 **내 화면** (설정·목록·패널) | 모드 화면 `ui::open` + `ScreenDraw` | `mc189_mod!` |
-| **블록을 우클릭하면 열리는 기계 창** (칸·진행 막대) | 블록 정의의 `inventory` + `gui` | `mc189_mod_v5!` |
-| 서버가 정의한 창을 그려 보기 (우리 전용 서버 콘텐츠) | `gesshoku:content` 의 `WindowKinds` | `mc189_mod!` abi 3 |
+| 사용자가 열어 보는 **내 화면** (설정·목록·패널) | 모드 화면 `ui::open` + `ScreenDraw` | `veil_mod!` 의 `main` |
+| **블록을 우클릭하면 열리는 기계 창** (칸·진행 막대) | 블록 정의의 `inventory` + `gui` | `veil_mod!` 의 `content`·`container_hook` (판 5) |
+| 서버가 정의한 창을 그려 보기 (우리 전용 서버 콘텐츠) | `gesshoku:content` 의 `WindowKinds` | `veil_mod!` 의 `main` (판 3 이상) |
 
 ## 1. 모드 화면
 
@@ -15,16 +15,14 @@
 3. 열려 있는 동안 `ScreenDraw`(프레임마다)·`ScreenMouse`·`ScreenKey` 가 온다. Esc 는 호스트가 닫고 `ScreenClose` 가 온다. 모드가 스스로 닫으려면 `ui::close()`.
 4. 그리기는 `ScreenDraw` 안에서 `hud::*` 나 `ui2::*` 로 한다. 정품 모양 버튼·슬라이더가 필요하면 `ui::button`·`ui::slider` ([settings.md](settings.md)).
 
-아래 예는 J 키로 여는 패널이다. 그림자와 둥근 카드는 `ui2` 라서 `abi = 4` 에 `groups = ["base", "ui"]` 가 필요하다.
+아래 예는 J 키로 여는 패널이다. 그림자와 둥근 카드는 `ui2` 라서 판 4(`veil_mod!` 기본)에 `groups: ["base", "ui"]` 가 필요하다.
 
 <!-- snip:screen_ui2 -->
 ```rust
 #![no_std]
-extern crate alloc;
-
-use alloc::format;
+use mc189_mod_sdk::prelude::*;
 use mc189_mod_sdk::ui2::{self, Radii};
-use mc189_mod_sdk::{hud, keys, mc189_mod, sub, subscribe, ui, Event, Mod};
+use mc189_mod_sdk::ui;
 
 const SCREEN: u32 = 1;
 
@@ -64,8 +62,15 @@ impl Mod for Panel {
     }
 }
 
-mc189_mod!(Panel, abi = 4, id = "panel", name = "패널", version = "1.0.0",
-           description = "J 키로 여는 작은 패널", authors = ["me"], groups = ["base", "ui"]);
+veil_mod! {
+    id: "panel",
+    name: "패널",
+    version: "1.0.0",
+    description: "J 키로 여는 작은 패널",
+    authors: ["me"],
+    main: Panel,
+    groups: ["base", "ui"],
+}
 ```
 
 `ui2::hit` 은 모드 화면 안에서만 의미가 있다. 둥근 상자·그림자·흐림·잘린 스크롤 목록·움직이는 토글까지 보려면 예제 `ui_showcase` 를 연다 (키 오른쪽 Shift 로 열고, 휠로 목록을 굴린다).
@@ -87,7 +92,7 @@ mc189_mod!(Panel, abi = 4, id = "panel", name = "패널", version = "1.0.0",
 | `comparator` | 비교기 값 |
 | `gui` | 우리 클라용 모양: `width`·`height`, `background`(PNG 이름), `slots` 좌표, `bars`(진행 막대), `texts`(진행값 글) |
 
-`container_hook = 함수` (`fn(&container::Hook) -> i32`) 가 `hooks` 의 사건을 받는다. 훅에서는 `mc189_mod_sdk::container` 로 칸을 읽고 쓰고 (`get`·`set`), 진행값을 정하고 (`prop`), 화로 표·연료 시간을 묻는다 (`smelt`·`fuel`·`max_stack`). `groups` 에 `"container"` 가 있어야 하고, 세계 전체 상태를 저장하려면 `"store"` 도 ([storage.md](storage.md)).
+`container_hook: 함수` (`fn(&container::Hook) -> i32`) 가 `hooks` 의 사건을 받는다. 훅에서는 `mc189_mod_sdk::container` 로 칸을 읽고 쓰고 (`get`·`set`), 진행값을 정하고 (`prop`), 화로 표·연료 시간을 묻는다 (`smelt`·`fuel`·`max_stack`). `groups` 에 `"container"` 가 있어야 하고, 세계 전체 상태를 저장하려면 `"store"` 도 ([storage.md](storage.md)).
 
 <!-- src:mods-examples/moon_furnace/src/lib.rs -->
 ```rust
@@ -114,7 +119,9 @@ mc189_mod_v5!(
 );
 ```
 
-창 배경 위에 글이나 도형을 더 그리고 싶으면 `container_draw = 함수` (`fn(&container::Draw)`) 를 꽂는다. 배경과 칸 다음, 아이템 앞에 불리고 `hud::*` 를 쓸 수 있다. 예제가 없어 이 줄은 코드로 확인하지 못했다 (미확인).
+위 발췌는 예제 그대로라 옛 `mc189_mod_v5!` 꼴이다. `veil_mod!` 으로는 같은 것을 `content:`·`container_hook: hook,`·`groups: [..]` 칸으로 적는다.
+
+창 배경 위에 글이나 도형을 더 그리고 싶으면 `container_draw: 함수` (`fn(&container::Draw)`) 를 꽂는다. 배경과 칸 다음, 아이템 앞에 불리고 `hud::*` 를 쓸 수 있다. 예제가 없어 이 줄은 코드로 확인하지 못했다 (미확인).
 
 ## 3. 서버가 정의한 창 그려 보기 (v3)
 
@@ -123,7 +130,7 @@ mc189_mod_v5!(
 ## 자주 막히는 것
 
 - **`ui::open` 을 불렀는데 안 열린다**: 사람 입력 처리 밖(`tick`·`hud`)이다. 키 이벤트나 `OpenSettings` 안에서 부른다.
-- **`ui2` 가 링크 거부된다**: `abi = 4` 와 `groups = [..., "ui"]` 둘 다 필요하다.
+- **`ui2` 가 링크 거부된다**: 판 4 이상과 `groups: [..., "ui"]` 둘 다 필요하다 (`veil_mod!` 은 판 4 를 알아서 고르니 `groups` 만 본다).
 - **블록 창이 정품 상자로 보인다**: `gui` 는 月蝕 클라용이다. 바닐라 클라는 정품 상자 창으로 본다.
 - **창의 칸을 클릭했는데 모드가 모른다**: 칸 클릭은 호스트가 정품처럼 처리한다. 모드는 `CHANGED` 훅으로 결과를 본다.
 

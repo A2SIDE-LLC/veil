@@ -13,9 +13,7 @@
 <!-- snip:keys_toggle -->
 ```rust
 #![no_std]
-extern crate alloc;
-
-use mc189_mod_sdk::{hud, keys, mc189_mod, sub, subscribe, Mod};
+use mc189_mod_sdk::prelude::*;
 
 struct Toggle {
     key: keys::KeyId,
@@ -44,8 +42,14 @@ impl Mod for Toggle {
     }
 }
 
-mc189_mod!(Toggle, id = "key_toggle", name = "キートグル", version = "1.0.0",
-           description = "キーで文字をオン・オフする", authors = ["me"]);
+veil_mod! {
+    id: "key_toggle",
+    name: "キートグル",
+    version: "1.0.0",
+    description: "キーで文字をオン・オフする",
+    authors: ["me"],
+    main: Toggle,
+}
 ```
 
 ## キーイベントの受け取り

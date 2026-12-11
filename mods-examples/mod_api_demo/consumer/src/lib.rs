@@ -1,3 +1,5 @@
+//! [예제 · 판 3 · 보통] 모드끼리 API: 부르는 쪽 (HUD 에 결과).
+//!
 //! 모드끼리 API 데모 — 부르는 쪽. 1초마다 `mod_api_provider` 의 `session` 을 불러 HUD 에 "접속 12:34 · 채팅 5".
 //! 답은 다음 이벤트 18(ModReply)로 온다 (B3 protocol §7). 상대 모드가 없거나 막히면 "provider 없음".
 #![no_std]

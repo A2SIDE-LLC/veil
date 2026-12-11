@@ -1,6 +1,6 @@
 # エンティティとモブ
 
-モブもサーバーが主体です。体力・サイズ・ドロップは JSON で定義し、歩行・追跡・攻撃などの **AI はサーバーフック（`ent_hook`）でモッドが直接書きます。** バニラのモブ AI クラスではなく、経路探索・視線・攻撃関数を組み合わせる方式です。雛形は `mc189_mod_v5!`（[blocks.md](blocks.md)）。
+モブもサーバーが主です。体力・大きさ・ドロップは JSON で定義し、歩く・追う・攻撃するといった **AI はサーバーのフック（`ent_hook`）でモッドが直接書きます。** バニラのモブ AI クラスではなく、経路探索・視線・攻撃の関数を組み合わせる方式です。雛形はブロックと同じ `veil_mod!` です（[blocks.md](blocks.md)）。
 
 ## 最小例
 
@@ -9,10 +9,9 @@
 <!-- snip:mob_min -->
 ```rust
 #![no_std]
-
+use mc189_mod_sdk::prelude::*;
 use mc189_mod_sdk::srvblock as sb;
 use mc189_mod_sdk::srvent::{self as se, ev, Hook};
-use mc189_mod_sdk::{mc189_mod_v5, reg};
 
 const WISP: &str = r#"{"name":"wisp","width":0.6,"height":0.9,"health":8,"speed":0.25,"xp":3,"hooks":["tick"],"drops":[{"item":"minecraft:string","chance":0.5}]}"#;
 
@@ -30,16 +29,16 @@ fn hook(h: &Hook) -> i32 {
     0
 }
 
-mc189_mod_v5!(
-    id = "wisp",
-    name = "鬼火",
-    version = "1.0.0",
-    description = "ふらつき歩くモブ",
-    authors = ["me"],
-    groups = ["base", "content", "server"],
-    common = common,
-    ent_hook = hook,
-);
+veil_mod! {
+    id: "wisp",
+    name: "鬼火",
+    version: "1.0.0",
+    description: "うろつくモブ",
+    authors: ["me"],
+    groups: ["base", "content", "server"],
+    common: common,
+    ent_hook: hook,
+}
 ```
 
 `ent_hook` は `item_hook` の後に差し込みます。サーバーフック内では `se::spawn("wisp", x, y, z)`（モッド id なしで名前のみ）でスポーンでき、クリエイティブ画面のモッドタブには **スポーンエッグ** が自動で追加されます（無効にするには定義に `"egg": false` を指定）。
@@ -51,21 +50,14 @@ mc189_mod_v5!(
 <!-- snip:mob_decl -->
 ```rust
 #![no_std]
-extern crate alloc;
-
-use mc189_mod_sdk::decl::{Content, Mob};
+use mc189_mod_sdk::prelude::*;
 use mc189_mod_sdk::srvblock as sb;
 use mc189_mod_sdk::srvent::{self as se, ev, Hook};
-use mc189_mod_sdk::{mc189_content, mc189_mod_v5};
 
 const WISP_DEF: &str = r#"{"width":0.6,"height":0.9,"health":8,"speed":0.25,"xp":3,"hooks":["tick"],"drops":[{"item":"minecraft:string","chance":0.5}]}"#;
 const CONTENT: Content = Content::new().mobs(&[Mob::new("wisp", WISP_DEF)]);
-mc189_content!(CONTENT);
-const WISP: u32 = CONTENT.mob("wisp");
 
-fn common() {
-    CONTENT.common();
-}
+const WISP: u32 = CONTENT.mob("wisp");
 
 fn hook(h: &Hook) -> i32 {
     if h.ent == WISP && h.ev == ev::TICK && se::nav_idle(h.eid) && sb::rand(120) == 0 {
@@ -76,11 +68,19 @@ fn hook(h: &Hook) -> i32 {
     0
 }
 
-mc189_mod_v5!(id = "wisp_decl", name = "鬼火", version = "1.0.0", description = "表で書いたモブ", authors = ["me"],
-    groups = ["base", "content", "server"], common = common, ent_hook = hook);
+veil_mod! {
+    id: "wisp_decl",
+    name: "鬼火",
+    version: "1.0.0",
+    description: "表で書いたモブ",
+    authors: ["me"],
+    groups: ["base", "content", "server"],
+    ent_hook: hook,
+    content: CONTENT,
+}
 ```
 
-- 見た目がある場合は表に続けて連結します：`Mob::new("puff", DEF).model("puff.bbmodel", "puff.png").clips("puff.animation.json", "idle", "walk")`。サイズは `.scale(1.5)`。この場合は `client = client` を指定し、`fn client() { CONTENT.client(); }` を置きます。
+- 形があれば表に続けて付けます：`Mob::new("puff", DEF).model("puff.bbmodel", "puff.png").clips("puff.animation.json", "idle", "walk")`。大きさは `.scale(1.5)`。`content:` 欄が登録と形の両方を呼ぶので、別に書くものはありません。
 - `CONTENT.mob("wisp")` がフック番号 `h.ent` です。**ブロック・アイテム・モブを合わせた登録順番**なので、ブロックやアイテムが一緒にある場合は 0 ではありません（[blocks.md](blocks.md) の警告を参照）。
 - 定義 JSON の `name` は表の名前が入るため、書きません。
 
@@ -102,6 +102,7 @@ mc189_mod_v5!(id = "wisp_decl", name = "鬼火", version = "1.0.0", description 
 | `living_sound`·`hurt_sound`·`death_sound` | "" · `game.neutral.hurt` · `game.neutral.die` | バニラのサウンド名。"" = なし |
 | `talk_interval` | 80 | living サウンドの間隔 |
 | `fire_immune`·`despawn` | false | |
+| `hanging` | false | (eng3) 掛け物専用 — バニラの絵画・額縁のように生き物ではない。素手・矢・爆発の 1 回で壊れる。`hurt` フックがなければエンジンが消して `drops` を落とし、あれば HURT だけが届き、モッドが `se::remove` で壊すか無視する（SBW の地雷・EDD）。火・落下・ポーションは受けず、矢も刺さらない |
 | `drops` | `[]` | `{item, count: n または [最小,最大], meta, chance}` 最大 8 行 |
 | `hooks` | `[]` | `tick` · `hurt` · `death` · `spawn` |
 | `egg`·`display` | | スポーンエッグの色（`[背景, 点]`）/無効化、表示名 |
@@ -136,7 +137,7 @@ fn bump(d: &mut [u8; DATA_LEN], at: usize) {
 
 ## 見た目
 
-見た目はクライアント側で `ent::model_json`（または `ent::model`）で指定します。Blockbench `.bbmodel`・テクスチャ PNG・Bedrock アニメーション JSON を `mc189_res!` で登録し、名前で呼び出します。
+形はクライアントで `ent::model_json`（または `ent::model`）で決めます。Blockbench の `.bbmodel`・テクスチャ PNG・Bedrock のアニメーション JSON をリソースバンドル（`res:` 欄または `mc189_res!`）に入れて、名前で呼びます。
 
 <!-- src:mods-examples/mob_basic/src/lib.rs -->
 ```rust

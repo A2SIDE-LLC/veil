@@ -4,8 +4,8 @@ There are three channels a mod can use to exchange data. **There is no way to se
 
 | Channel | With whom | Mod template |
 |---|---|---|
-| Mod packet `net` | Client side ⇄ server side of the same mod | `mc189_mod_v5!` |
-| Plugin channels | Reading and sending on channels opened by the server | `mc189_mod!` abi 2+ |
+| Mod packets `net` | Between the client side ⇄ server side of the same mod | `net_recv` + server fields of `veil_mod!` (version 5) |
+| Plugin channels | Reading from and sending to channels the server opened | `main` of `veil_mod!` (version 2 or higher) |
 | Mod-to-mod API | Other mods on the same client | [modapi.md](modapi.md) |
 
 ## Mod packet `net` (client ⇄ server)
@@ -52,7 +52,7 @@ To merely read other server→client packets, use `sub::PACKET_IN` (read-only; c
 
 - **`net::send` returns false**: the connection handshake hasn't finished, or you exceeded 20 packets per second.
 - **Nothing arrives on the client**: check that the other side is a 月蝕 client and that the client-side `net_recv` is plugged into the macro.
-- **Nothing happens on a normal server (Paper etc.)**: that's expected. Content channels require the server to REGISTER them, and mod packets are isrv-only.
+- **Nothing happens on ordinary servers (Paper, etc.)**: this is normal. Content channels are only used if the server REGISTERs them, and mod packets are Umbra-only.
 - **Channel names don't match**: channel names must match exactly (`gesshoku:content` and `gesshoku:net` are different. Mod packets are handled by the SDK automatically).
 
 See the examples: `srv_showcase`, `vehicle_demo`, `creative_tab_demo`, `machine_gui`.

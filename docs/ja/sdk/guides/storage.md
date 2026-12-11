@@ -17,7 +17,7 @@
 
 `groups` に `"store"` が必要です。キーはバイト列 1..128 バイト、値は 256 KiB、合計 4 MiB、キーは 16384 個までです。超過する書き込みは `Err` となり、何も変更されません。
 
-- **サーバー（isrv）から呼ぶとワールドごとに**保存されます（`<ワールド>/gesshoku-store/<モッドid>.kv`、ワールド保存時に一緒に）。
+- **サーバー（Umbra）で呼ぶとワールドごとに**保存されます（`<ワールド>/gesshoku-store/<モッドid>.kv`、ワールドの保存時に一緒に）。
 - **クライアントから呼ぶとこの PC 上でモッドごとに** `<モッドフォルダー>/<モッドid>.kv` に保存されます。（ソースのコメントに基づきます。クライアント側はこのドキュメントでは実行確認していません。未確認。）
 - `store::keys(prefix)` は接頭辞で始まるキーをソート順で返します。キーを `b"smelted"` のような名前にするか、`b"p/<名前>/…"` のようにグループ化します。
 
@@ -34,10 +34,7 @@
 <!-- snip:store_min -->
 ```rust
 #![no_std]
-
-use mc189_mod_sdk::{mc189_mod_v5, store};
-
-fn common() {}
+use mc189_mod_sdk::prelude::*;
 
 fn tick() {
     let n = store::get(b"ticks")
@@ -48,16 +45,15 @@ fn tick() {
     let _ = store::set(b"ticks", &n.to_le_bytes());
 }
 
-mc189_mod_v5!(
-    id = "tick_count",
-    name = "ティックを数える",
-    version = "1.0.0",
-    description = "サーバーのティック数をワールドに保存",
-    authors = ["me"],
-    groups = ["base", "store"],
-    common = common,
-    server_tick = tick,
-);
+veil_mod! {
+    id: "tick_count",
+    name: "ティックカウンター",
+    version: "1.0.0",
+    description: "サーバーのティック数をワールドに保存",
+    authors: ["me"],
+    groups: ["base", "store"],
+    server_tick: tick,
+}
 ```
 
 （毎ティックディスクに書くことを勧めるものではなく、呼び出しの形を示しただけです。頻繁に変わる値はメモリに置き、たまに書き出します。）

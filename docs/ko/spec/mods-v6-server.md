@@ -155,6 +155,7 @@ mc189_mod_v5!(id = "…", …, common = common,
 ## 7. 묶음·정책 (v6a 와 연결)
 
 - 묶음 이름: 서버 쪽 `server` (`mc_srv_data`·`mc_srv_event`·`mc_net.send_to`), 클라 쪽 `mc_net` = `net`.
+- ---- modgroups (11-26) ---- `v6::MODULES` 에 셋 다 `server` 로 넣었다 (클라 `mc_net.send` 도 — 묶음 `net` 은 바깥 네트워크 `mc_http` 자리이고 LEGACY 밖이라 groups 없는 옛 모드가 링크 거부된다). 이제 이 셋을 쓰면 「쓰는 것」 에 server, 자동 승인 아님(사람 심사).
 - 클라 링커는 서버 전용 import 를 **트랩**으로 채운다. 실제 정책 검사(승인·allow-all·해시 목록·기능별 허용)는
   v6a(`mc_v6`/정책) 병합 뒤 이 묶음 이름으로 붙여야 한다 — 이 레인에서는 링크 거부·트랩까지만 했다.
 

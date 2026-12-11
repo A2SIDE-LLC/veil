@@ -27,7 +27,8 @@ pub mod sdkdoc {
     /// 시그니처·설명 없이 함수 이름만 보여 줄 모듈 (덜 쓰는 것 — 크기를 줄이려고)
     const BRIEF: &[&str] = &["p4", "p4::wire", "pose", "board", "srvent", "content", "modapi", "res"];
     /// 시그니처는 두고 한 줄 설명만 빼는 모듈 (이름·인수로 뜻이 보이는 것 — 크기를 줄이려고)
-    const NODOC: &[&str] = &["srvdata", "srvblock", "srvitem", "srv", "inv", "ents", "world", "cam", "board", "ent", "item", "block", "chat", "config"];
+    /// ---- postfix ---- `ev`(ExtendVERSION 도우미)는 쓰는 꼴·주요 메서드 뜻을 aiguide.md 「여러 버전 서버」 가 코드로 보인다 — 설명 뺌 (크기 한도)
+    const NODOC: &[&str] = &["srvdata", "srvblock", "srvitem", "srv", "inv", "ents", "world", "cam", "board", "ent", "item", "block", "chat", "config", "ev"];
     /// 이름만 보여 줄 함수 묶음 (앞머리)
     const BRIEF_PREFIX: &[&str] = &["ease::"];
 

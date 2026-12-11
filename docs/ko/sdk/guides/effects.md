@@ -8,13 +8,13 @@
 |---|---|---|
 | 정품 파티클 (불꽃·하트·마법…) | `fx::particles`, `fx::particle1`, `fx::particle_tinted` | 4 |
 | 정품 소리 한 번 (내게만) | `ctl::sound("random.orb", 볼륨, 피치)` | 2 |
-| 내 소리 파일(.ogg) | `mc189_res!` 로 넣고 `fx::sound_at` · `fx::sound_ui` | 4 |
+| 내 소리 파일(.ogg) | 자원 묶음(`res:` 칸)에 넣고 `fx::sound_at` · `fx::sound_ui` | 4 |
 | 빔·칼 궤적 | `fx::beam_line`, `fx::Trail` | 4 |
 | 화면 번쩍임·흔들림 | `fx::tint`, `fx::camera_shake` | 4 |
 | 블룸·비네트·색보정·안개·동적 조명 | `render::set_pass`·`set_uniform`·`light` | 4 |
 | 서버가 틀어 주는 소리·엔티티를 따라가는 반복음 | `body::sound`(서버), `sound::loop_on`(클라) | 7 |
 
-`fx` 와 `render` 는 `abi = 4` 다. `groups` 를 적지 않은 abi 4 모드는 `fx`·`render` 를 암묵으로 쓴다. `groups` 를 적는 순간 쓰는 묶음을 **전부** 적어야 한다 (`fx`, `render`).
+`fx` 와 `render` 는 판 4 다 (`veil_mod!` 에 `main` 만 두면 4). `groups` 를 적지 않은 판 4 모드는 `fx`·`render` 를 암묵으로 쓴다. `groups` 를 적는 순간 쓰는 묶음을 **전부** 적어야 한다 (`fx`, `render`).
 
 ## 최소 예
 
@@ -23,10 +23,8 @@
 <!-- snip:fx_min -->
 ```rust
 #![no_std]
-extern crate alloc;
-
+use mc189_mod_sdk::prelude::*;
 use mc189_mod_sdk::v4::{Argb, Vec3};
-use mc189_mod_sdk::{ctl, fx, keys, mc189_mod, player, sub, subscribe, Mod};
 
 struct Burst {
     key: keys::KeyId,
@@ -54,8 +52,14 @@ impl Mod for Burst {
     }
 }
 
-mc189_mod!(Burst, abi = 4, id = "burst", name = "펑", version = "1.0.0",
-           description = "키 한 번에 파티클과 소리", authors = ["me"]);
+veil_mod! {
+    id: "burst",
+    name: "펑",
+    version: "1.0.0",
+    description: "키 한 번에 파티클과 소리",
+    authors: ["me"],
+    main: Burst,
+}
 ```
 
 파티클 이름은 정품 S2A 이름표다 (`flame` `crit` `magicCrit` `reddust` `spell` `portal` `heart` …). `count == 1` 이면 `vel` 이 속도이고, 여러 개면 `vel` 이 퍼짐(가우스 반경), `speed` 가 속도 크기다. 정품처럼 16칸 밖이거나 「파티클: 최소」 설정이면 그려지지 않는다.
@@ -64,7 +68,7 @@ mc189_mod!(Burst, abi = 4, id = "burst", name = "펑", version = "1.0.0",
 
 ## 내 소리 파일
 
-`.ogg` 는 직접 만든 것만 쓴다 ([faq.md](../faq.md)). 모드 안에 `mc189_res!` 로 넣고, 이름으로 부른다.
+`.ogg` 는 직접 만든 것만 쓴다 ([faq.md](../faq.md)). 모드 안에 자원 묶음으로 넣고(`veil_mod!` 의 `res: ["zap.ogg" => include_bytes!("zap.ogg")]`, 옛 길은 아래처럼 `mc189_res!`), 이름으로 부른다.
 
 <!-- src:mods-examples/fx_spell/src/lib.rs -->
 ```rust
@@ -81,7 +85,7 @@ mc189_mod_sdk::mc189_res!("zap.ogg" => include_bytes!("zap.ogg"));
         let _ = fx::particles("flame", at, [0.15, 0.6, 0.15], 24, 0.02);
 ```
 
-볼륨은 0..1, 피치는 0.5..2 로 잘린다. 묶음 한도는 8 MiB, 항목 512개, 이름 64자까지다 (`mc189_res!` 는 모드당 한 번만 쓴다).
+볼륨은 0..1, 피치는 0.5..2 로 잘린다. 묶음 한도는 8 MiB, 항목 512개, 이름 64자까지다 (자원 묶음은 모드당 한 번 — `res:` 칸이나 `mc189_res!` 중 하나만).
 
 `no_std` 에서는 `f64::sin`·`cos` 가 없다. 고리·나선 모양은 `fx_spell` 예제처럼 직접 근사하거나 `pose::sin`·`pose::cos`(f32) 를 쓴다.
 
@@ -114,13 +118,13 @@ mc189_mod_sdk::mc189_res!("zap.ogg" => include_bytes!("zap.ogg"));
 
 ## abi 7 소리 (v5 틀)
 
-`mc_sound`(클라)와 `body::sound`(서버)는 `mc_abi() == 7` 모드에서만 링크된다. 이 판은 `mc189_mod_v5!(abi = 7, …)` 로만 만들 수 있다 (`mc189_mod!` 는 abi 7 을 받지 않는다). 소리 이름은 모드 묶음의 `.ogg` 이름이고, 반복은 `sound::loop_on(이름, eid, 볼륨, 피치)` 로 시작해 `Loop::stop()` 으로 멈출 때까지 돈다. 프레임마다 다시 부를 필요가 없다. 예제는 `mods-examples/rtm`. 이 줄의 코드는 이 문서에서 컴파일 확인하지 못했다 (미확인).
+`mc_sound`(클라)와 `body::sound`(서버)는 `mc_abi() == 7` 모드에서만 링크된다. 이 판은 `veil_mod!` 에 `abi: 7` 을 적어 만든다 (옛 길은 `mc189_mod_v5!(abi = 7, …)` 만 되고 `mc189_mod!` 는 abi 7 을 받지 않는다). 매크로는 함수 본문을 못 보니 7 은 저절로 고르지 않는다. 소리 이름은 모드 묶음의 `.ogg` 이름이고, 반복은 `sound::loop_on(이름, eid, 볼륨, 피치)` 로 시작해 `Loop::stop()` 으로 멈출 때까지 돈다. 프레임마다 다시 부를 필요가 없다. 예제는 `mods-examples/rtm`. 이 줄의 코드는 이 문서에서 컴파일 확인하지 못했다 (미확인).
 
 ## 자주 막히는 것
 
-- **abi 3 이하 모드에서 `fx` 를 쓰면 로드가 거부된다**: `abi = 4` 로 올린다.
+- **판 3 이하 모드에서 `fx` 를 쓰면 로드가 거부된다**: `veil_mod!` 이면 `abi:` 칸을 지운다 (4 를 고른다). 옛 길이면 `abi = 4`.
 - **파티클이 안 보인다**: 16칸 밖이거나 파티클 설정이 「최소」다. 좌표가 내 위치(`player()`)와 같은 단위(블록)인지도 본다.
-- **소리가 안 난다**: `ctl::sound` 는 정품 소리 이름(`random.orb` 등)이다. 내 .ogg 는 `fx::sound_at` 이다. 확장자까지 `mc189_res!` 이름과 같아야 한다.
+- **소리가 안 난다**: `ctl::sound` 는 정품 소리 이름(`random.orb` 등)이다. 내 .ogg 는 `fx::sound_at` 이다. 확장자까지 자원 묶음 이름과 같아야 한다.
 - **Err 가 계속 나온다**: 초당 한도를 넘었다. 프레임마다 많이 터뜨리지 말고 틱 단위로 줄인다.
 
 참고 예제: `fx_spell`, `fx_trail`, `render_glow`.

@@ -17,7 +17,7 @@ Values are strings. Parse them when reading, and provide defaults when absent. S
 
 `"store"` must be present in `groups`. Keys are byte strings of 1..128 bytes, values up to 256 KiB, 4 MiB total, and up to 16384 keys. Exceeding writes return `Err` and nothing is changed.
 
-- **Called on the server (isrv), it is stored per world** (`<world>/gesshoku-store/<modid>.kv`, saved along with the world).
+- **When called on the server (Umbra), values are stored per world** (`<world>/gesshoku-store/<modid>.kv`, saved together with the world).
 - **Called on the client, it is stored on this machine per mod** at `<mod folder>/<modid>.kv`. (Based on source comments. The client side was not actually run for this document. Unverified.)
 - `store::keys(prefix)` returns keys starting with the prefix in sorted order. Name keys like `b"smelted"`, or group them like `b"p/<name>/…"`.
 
@@ -34,10 +34,7 @@ Below is a minimal version verified to compile. It writes a value counted every 
 <!-- snip:store_min -->
 ```rust
 #![no_std]
-
-use mc189_mod_sdk::{mc189_mod_v5, store};
-
-fn common() {}
+use mc189_mod_sdk::prelude::*;
 
 fn tick() {
     let n = store::get(b"ticks")
@@ -48,16 +45,15 @@ fn tick() {
     let _ = store::set(b"ticks", &n.to_le_bytes());
 }
 
-mc189_mod_v5!(
-    id = "tick_count",
-    name = "Tick Counter",
-    version = "1.0.0",
-    description = "Stores the server tick count in the world",
-    authors = ["me"],
-    groups = ["base", "store"],
-    common = common,
-    server_tick = tick,
-);
+veil_mod! {
+    id: "tick_count",
+    name: "Tick Counter",
+    version: "1.0.0",
+    description: "Stores the server tick count in the world",
+    authors: ["me"],
+    groups: ["base", "store"],
+    server_tick: tick,
+}
 ```
 
 (The intent is not to write to disk every tick; this only shows the call pattern. For frequently changing values, keep them in memory and write occasionally.)

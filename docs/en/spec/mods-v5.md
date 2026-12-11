@@ -43,7 +43,19 @@ Read first: `mods-roadmap.md` (§2 v5 line, §4 order), `mods-v4.md` (per-module
    - **月蝕-signed mods**: downloaded directly by sha256 from the 月蝕 distribution server (private). (Signature verified → cache.) No prompt.
    - **Unsigned mods**: downloaded from the server (`gesshoku:modfetch`), but like resource packs, a **"This server is sending N mods — Accept/Decline"** screen is shown. Declining disconnects.
    - wasm is sandboxed with no file or network access. Still, it's someone else's code, so unsigned ones must always prompt.
+   - **My mod with the same id but a different sha256** (v5swap, 2026-11-26 — even with the same version number, e.g. the author rebuilt without bumping it):
+     instead of disconnecting, **swap in the server's version for this connection only**. The server version is obtained the same way as a missing mod (cache `<sha>.wasm` → 月蝕-signed (no prompt) →
+     Accept/Decline screen). The accept screen shows it separately as `id: my version X → switch to server version Y` (with the same number, `(same version number, different content)`), and
+     declining disconnects with `Mod versions differ from server: id — same version number (X) but different content. Declined to download the server version, so disconnected`
+     (with different numbers, `id (server Y, mine X)`).
+     - Implementation: `Host::add_session_mod`, which loads the server version, sees my version of the same id (enabled or held), puts that id in `swapped`, and calls `apply_gate` —
+       the host's `v6_decide` puts that id in the held slot (Held) with the reason `using server version …` **before** the policy decision (the policy/approval decision `policy.rs` is unchanged;
+       the server version still goes through the existing session mod decision and signature check). When the connection ends (`drop_session_mods` = leave, disconnect, server change), the server version is unloaded,
+       `swapped` is cleared and `apply_gate` runs → my version is loaded back. The wasm in the mods folder is not touched (saving settings when holding my version is the same as other holds).
+     - Mods screen: next to that mod, "Using server version" (not red); it is not counted in "N mods held on this server" or the connection notice card.
+     - The server (isrv) does not change: if the registry hash differs it disconnects as before — once the client swaps in the server version, the hashes match.
 4. Receive the registry and re-map → on mismatch (`mc_common_init` hash differs), disconnect and show "Mod versions differ from server: xxx".
+   (Same sha but only the registry hash differs — there is nothing to swap, so it just disconnects.)
 5. When done, the server starts sending chunks (the registry must arrive first to render the v5 numbers in chunks).
 - **If a vanilla client joins a v5 mod server**: server setting `v5.vanilla_clients = refuse|fallback`. Default `refuse` ("This server requires the 月蝕 client").
   With `fallback`, each block is replaced by the `fallback` (e.g. `minecraft:stone`) recorded at registration — collision shapes may differ, so that server's movement checks should be lenient.
@@ -60,6 +72,7 @@ Read first: `mods-roadmap.md` (§2 v5 line, §4 order), `mods-v4.md` (per-module
 | `sound` | Vanilla sound group name or mod sound |
 | `drops` | Drop table (data) or server hook |
 | `fallback` | Substitute block for the vanilla client |
+| `item_display` | (sbwengine) block item display — `{"gui": {"rotation": [30,-135,0], "translation": [0,0,0], "scale": [0.3,0.3,0.3]}, "ground": …, "fixed": …}` (keys thirdperson·firstperson·head·gui·ground·fixed; only the given keys override the vanilla stone display) |
 - Client: models (ModelFileV1·bbmodel·glb — same reader as v4) and textures go in as **extra atlas layers** (finishing what v4-render left off). Baked into chunk meshing.
 - Server hooks (`mc_srv_block`): `on_place`·`on_break`·`on_use`·`on_neighbor`·`random_tick`·`scheduled_tick`·`on_entity_inside`·redstone power input/output.
 - Tile entities: the mod defines the NBT, and isrv saves it together with the chunk. Only what needs to go to the client is sent via `gesshoku:te`.
@@ -183,6 +196,8 @@ On the server, client modules (`mc`·`mc_fx`·`mc_anim`·`mc_render`·`mc_caps`)
 | `collision` | full block | list of boxes `[[x0,y0,z0,x1,y1,z1], …]` (all states) or `{"meta": list, …}` (missing states = full block). 0..1, up to 16. Empty list = passable |
 | `outline` | box wrapping collision | one box (all states) or `{"meta": box}` |
 | `hardness`·`resistance` | 1.5·hardness×5 | -1 = unbreakable |
+| `push` | normal | (engfix) piston reaction normal·destroy·block (vanilla Material mobility). With normal, the canonical bytes are unchanged |
+| `fire_spread`·`flammability` | 0·0 | (engfix) vanilla BlockFire setFireInfo values. Hook `caught_fire` (ev 10) = burned away by fire |
 | `tool`·`harvest_level` | pickaxe·-1 | pickaxe/axe/shovel/sword/shears/none, harvest_level -1..3 (-1 = drops even by hand) |
 | `light`·`opacity`·`translucent` | 0·(255 if full block and not transparent, else 0)·false | |
 | `sound` | stone | vanilla sound group name (stone/wood/gravel/grass/metal/glass/cloth/sand/snow/ladder/anvil/slime) |
@@ -196,6 +211,7 @@ On the server, client modules (`mc`·`mc_fx`·`mc_anim`·`mc_render`·`mc_caps`)
 |---|---|---|---|
 | `mc_reg` | `block_def(II)->I` | both, inside `mc_common_init` | register block from JSON definition, index (-1 on failure) |
 | `mc_block` | `model(IIIIIII)->I` | client, inside `mc_client_init` (server traps) | (name, meta or -1, model file, texture file) — files from the `mc189_res!` bundle. 1 = done |
+| `mc_block` | `res_put(IIII)->I` | client, inside `mc_client_init` (server traps) | ---- rtmorig ---- (name, PNG bytes) — replaces or adds one PNG in this mod's resource bundle for this run (original image read from the user's pack). Before `model`. 0 = done (docs/ko/spec/rtm-orig.md) |
 
 ### Differences from the plan · decisions
 - **Block IDs skip vanilla item ids**: block item id = block id, so 256..=431 and 2256..=2267 are unused. First block is **432** (stage 1 expectation 256 corrected to 432).
@@ -360,9 +376,10 @@ On the server, client modules (`mc`·`mc_fx`·`mc_anim`·`mc_render`·`mc_caps`)
 | `stack` | 1 for tools, otherwise 64 | 1..64 (zw.h maxStackSize) |
 | `durability` | 0 | 0..32767 (zw.d setMaxDamage) — 0 means no wear |
 | `fuel` | 0 | furnace fuel ticks (aks.b getItemBurnTime) |
-| `hooks` | `[]` | `use`·`hit_entity`·`use_on_block` |
+| `hooks` | `[]` | `use`·`hit_entity`·`use_on_block`·(eng3) `craft` — when a recipe whose result is this item matches, the mod sets the result damage value (from the ingredients' damage values and NBT) or removes the result (vanilla xq/xy onCraftMatrixChanged result slot) |
 | `display` | name as-is | 1..64 characters (visible name, shown as-is without translation key) |
 | `lore` | `[]` | up to 8 lines × 128 characters, gray tooltip lines |
+| `subtypes` | false | (eng4) subtypes (zw.k getHasSubtypes): the damage value is a "kind" — Shift-move (xi.a mergeItemStack) and client merging don't merge different damage values, F3+H tooltip `#id/damage`, not damageable (zw.m isDamageable = max durability > 0 && !hasSubtypes — no durability bar, Durability line, wear or anvil repair). The creative tab list uses the tab definition's (item, damage) as is |
 - tool and food cannot be combined (a single vanilla item class). If a definition is invalid, that mod fails to load.
 - **Tool behavior matches vanilla exactly**: for each block, "has effect" matches the blocks where the same-kind vanilla wooden tool is effective (dump of dig_table: if the wooden tool value == 2.0, it has effect) →
   for that block, strength = speed, otherwise 1.0. Swords use vanilla sword values (cobweb 15, plants·vines·leaves·pumpkin 1.5). canHarvestBlock matches a vanilla tool of the same tier
@@ -461,6 +478,7 @@ On the server, client modules (`mc`·`mc_fx`·`mc_anim`·`mc_render`·`mc_caps`)
 | `living_sound`·`hurt_sound`·`death_sound` | ""·`game.neutral.hurt`·`game.neutral.die` (ps.z·pr.bo·pr.bp) | Vanilla sound names, "" = none |
 | `talk_interval` | 80 (ps.w) | Interval between living sounds |
 | `fire_immune`·`despawn` | false | pk.ab / ps.C canDespawn |
+| `hanging` | false | (eng3) hanging only (vanilla un EntityHanging): a non-living entity — breaks on one hit from a fist, arrow, explosion, lightning, falling block or the void (without a `hurt` hook the engine removes it and drops; with one, only a HURT event — the mod breaks it with `remove` or ignores it). Takes no damage from fire, lava, water, falling, potions or itself; arrows don't stick and it doesn't catch fire; no `death` hook. A fist, like vanilla wn.f → un.l(pk), deals 0 damage and costs no hunger or durability |
 | `drops` | `[]` | `{item, count: n or [min,max], meta, chance}`, up to 8 rows — item is a `minecraft:name` or a v5 block/item `modid:name` (after merging with stage 4). On drop, looked up by this world number; unknown names and placeholder items of missing mods are skipped |
 | `hooks` | `[]` | `tick`·`hurt`·`death`·`spawn` |
 - The canonical bytes (name, size, attributes, sounds, flags, hooks, drops) go in the `ents-v5` slot of the registration hash — **only mods with entities** get that slot. Stage 1–3 mod hashes are unchanged
@@ -631,9 +649,25 @@ When connecting with 1.12.2, the mod block slots in the "RTM" and "RTM Rail" cre
 | **4096..=31999** | **v5 items** |
 | **32000..=32767** | **v5 entities** (eggs are 383 + damage value) |
 
-### When attaching 1.13 ~ 1.16.5 (not done yet)
+### When attaching 1.13 ~ 1.16.5 (1.16.5 was done in content1165 — see "1.16.5 content" below)
 From the 1.13 flattening, blocks and items have no numeric id/meta (block state ids and item protocol ids differ per registration order). At that point, keep the world number table (name→internal id) as is, and
 for that version's path, **build a separate internal id → that version's protocol id table per connection** and send it (Forge-style appending mod names after the vanilla registry ends). Non-collision between internal ids and vanilla numeric ids is a problem only up to 1.12.2; on 1.13+ collisions cannot occur.
+
+### 1.16.5 status (2026-11-26, v1165fix)
+- The connection procedure also works over the 1.16.5 wire: isrv `v1165::wire` maps S3F `REGISTER`↔pk `minecraft:register` and C17↔sm namespaced channels (`gesshoku:*`) with the body unchanged,
+  and the client `ver::v1165::proto` also maps received `minecraft:register`/`minecraft:brand` to the 1.8 names and outgoing `REGISTER` to `minecraft:register`.
+  Before the fix both sides dropped these channels, so the Hello/REGISTER replies never went out and, holding chunks (`holds_chunks`), it disconnected after 10 seconds with "This server requires the 月蝕 client".
+- **Content mods (mods that register blocks, items, entities, recipes or tabs) can't be used on 1.16.5 yet**: the wire has no v5 id → 1.16 state/item/entity id table, so
+  `v1165::tables::state16` sends mod blocks as air (0) and `item16` sends mod items as None (inside the server they are unchanged, so collision and mining disagree).
+  So single-player 1.16.5 worlds open with `v5.content = off` (src/single_rust.rs options), and isrv does not load content mods or mods that require them (`Runner::drop_content`);
+  on joining it shows in chat "In 1.16.5 worlds, N content mods (…) are turned off". v5 mods without content (only using gesshoku:net, etc.) stay on.
+  The number table is kept, so mod blocks saved in that world remain as "missing block" placeholders. Dedicated 1.16.5 servers don't turn them off and only warn in the startup log (can be turned off with `v5.content=off`).
+
+### 1.16.5 content (2026-11-26, content1165 — docs/ko/spec/content1165.md)
+- The v1165fix "single-player 1.16.5 content mods off + notice" and the dedicated server warning were removed. The 1.16.5 wire moves v5 ids **after the end of the vanilla ids**
+  (`server/isrv/src/v1165/v5map.rs`, same arithmetic on server and client): block state 17112 + (raw − 4096), block registry 763 + (id − 256), item 976 + (number − 256) (eggs use the entity number).
+- Number ranges in 1.16.5 worlds: blocks **1024..3072** (avoiding the client engine's new 1.16 blocks 256..926 and the server extension 3072..), items **..29999** (client new 1.16 items 30000..). Old numbers are moved with `Moved`, and `Moved` is now kept whichever version opens the world.
+- `v5.content = off` remains as an admin option (nothing turns it on automatically).
 
 ### Testing
 - Unit: `v5::block` ID checks, `v5::table` `번호_고정과_자리표시` (512/513/514), `힌트와_종류_바뀜` (ignores 440 hint), `옛_세계_번호_옮기기` (432→512, 433→513, Moved round-trip, no double migration).

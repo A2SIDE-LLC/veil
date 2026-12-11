@@ -2,13 +2,24 @@
 
 There are three ways to let users edit mod settings. Choose based on the order below.
 
-1. **Hub settings table** (`settings::Table` + `mc189_settings!`): Use this for checkboxes, sliders, and color pickers. Write items as constants and the game's "Mods" settings screen builds the UI for you. Almost no code, and it's checked at compile time. The older JSON-based style still works too.
+1. **Hub settings table** (`settings::Table` + the `settings:` field of `veil_mod!`): for checkboxes, sliders and color pickers, this is it. Write the entries as constants and the game's "Mods" settings builds the screen for you. Almost no code, and it is checked at compile time. The old way of writing JSON text still works too (see "Old way" below).
 2. **Draw your own settings screen** (`ui::open` + `ScreenDraw`): When the hub table can't produce the layout you want.
-3. In both cases, values are read and written via `config::get`/`config::set`.
+3. Values of your own that don't appear on screen (last position, counts, and so on) are read and written with the `config` helpers.
+
+**The default path is option 1, the table.** Reading through the table's constants (`SHOW.get()`) gives the right type and keeps the default in one place. You never parse strings yourself.
 
 ## Reading and Writing Values: `config`
 
-`config::get("key")` returns `Option<String>`, and `config::set("key", "value")` saves it. All values are **strings**, and each value can be up to 1024 bytes. The file is `<id>.json` in the mod folder, saved on exit, mod disable, and reload. Numbers and booleans are parsed directly.
+Values stay in the settings file (`<id>.json` in the mod folder) as **strings**. The format is a flat "key → text" map like `{"show":"0","tz":"9"}`, and values never changed are not in the file (the file itself may not exist). If you edit this file while the game is closed, the next run reads those values — useful for testing settings without opening the hub. Each value is up to 1024 bytes and is saved on exit, on disabling the mod, and on reload. Values outside the table are read with the typed helpers — if missing or unreadable, you get the default you passed.
+
+| Read | Write | Accepted text |
+|---|---|---|
+| `config::get_bool("key", default)` | `config::set_bool("key", bool)` | `"1"`·`"true"`·`"on"`·`"yes"` / `"0"`·`"false"`·`"off"`·`"no"` |
+| `config::get_i32("key", default)` · `get_u32` | `config::set_i32("key", n)` | integer text |
+| `config::get_f32("key", default)` | `config::set("key", &format!("{v}"))` | float text (finite values only) |
+| `config::get_color("key", default)` | `config::set("key", "#rrggbb")` | `"#rrggbb"`·`"rrggbb"`·`"0xrrggbb"` → `0xRRGGBB`, 8 digits give `0xAARRGGBB` |
+| `config::get_or("key", "default")` | `config::set("key", "value")` | the text as is |
+| `config::get("key") -> Option<String>` | | raw text (old way) |
 
 ## Hub Settings Table: `settings::Table`
 
@@ -17,11 +28,7 @@ Declare settings items **one constant per line** and gather them in a `Table`. I
 <!-- snip:settings_table -->
 ```rust
 #![no_std]
-extern crate alloc;
-
-use alloc::format;
-use mc189_mod_sdk::settings::{Category, Check, Choice, Color, Icon, Slider, Table};
-use mc189_mod_sdk::{client, hud, mc189_mod, mc189_settings, sub, subscribe, Mod};
+use mc189_mod_sdk::prelude::*;
 
 const SHOW: Check = Check::new("show", "Show FPS", true);
 const COLOR: Color = Color::new("color", "Text color", 0xFFFFFF).tab(1);
@@ -32,7 +39,6 @@ const CORNER: Choice = Choice::new("corner", "Position", &[("tl", "Top left"), (
 const SETTINGS: Table = Table::new(Category::Hud, Icon::Gauge)
     .tabs(&["General", "Appearance"])
     .items(&[SHOW.item(), CORNER.item(), COLOR.item(), SHADOW.item(), SIZE.item()]);
-mc189_settings!(SETTINGS);
 
 struct Fps;
 
@@ -54,8 +60,16 @@ impl Mod for Fps {
     }
 }
 
-mc189_mod!(Fps, abi = 4, id = "fps_tbl", name = "FPS Table", version = "1.0.0",
-           description = "settings::Table example", authors = ["me"], groups = ["base", "ui"]);
+veil_mod! {
+    id: "fps_tbl",
+    name: "FPS Table Settings",
+    version: "1.0.0",
+    description: "settings::Table example",
+    authors: ["me"],
+    main: Fps,
+    settings: SETTINGS,
+    groups: ["base", "ui"],
+}
 ```
 
 - Item constants can take `.tab(number)` (inner tab, index into the `Table::tabs` list) and `.tip("help text")`. Since the constants are `const`, `SHOW.item()` is also const and goes into the table.
@@ -83,32 +97,16 @@ To skip category and icon, start with `Table::plain()` (it only appears in the h
 
 ## Legacy way: JSON literals
 
-You can also write a JSON literal directly in `mc189_settings!` (all old mods use this form, and it still works). If you pass a literal it is taken as JSON; if you pass a constant path it is taken as the table above. Typos are only discovered when the game reads the settings.
+You can also write JSON text directly in the `settings:` field (`mc189_settings!` in the old way) (all older mods use this form and it still works). A literal is taken as JSON; a constant path is taken as the table above. Typos only show up when the game reads it.
 
  If a value field contains `"#` (a color default), wrap the string in `r##"…"##`. Inside a raw string, do not escape quotes as `\"`. The JSON is passed through as-is.
 
 <!-- snip:settings_cfg -->
 ```rust
 #![no_std]
-extern crate alloc;
-
-use alloc::format;
-use mc189_mod_sdk::{client, config, hud, mc189_mod, mc189_settings, sub, subscribe, Mod};
+use mc189_mod_sdk::prelude::*;
 
 struct Fps;
-
-/// On if "1" or "true". Falls back to default `d` if the value is missing.
-fn on(k: &str, d: bool) -> bool {
-    config::get(k).map(|s| s.trim() == "1" || s.trim() == "true").unwrap_or(d)
-}
-
-/// "#rrggbb" → 0xFFrrggbb
-fn color(k: &str, d: u32) -> u32 {
-    config::get(k)
-        .and_then(|s| u32::from_str_radix(s.trim().trim_start_matches('#'), 16).ok())
-        .map(|c| 0xFF00_0000 | (c & 0xFF_FFFF))
-        .unwrap_or(d)
-}
 
 impl Mod for Fps {
     fn init() -> Self {
@@ -118,20 +116,27 @@ impl Mod for Fps {
 
     // Settings are read in hud. Changes apply immediately (if you read only once in init, they take effect on the next run).
     fn hud(&mut self, _partial: f32, _gw: u32, _gh: u32) {
-        if on("show", true) {
-            hud::text(2.0, 2.0, color("color", 0xFFFF_FFFF), on("shadow", true), &format!("FPS: {}", client().fps));
+        // A JSON table writes keys as text, so you read with text keys too — the config helpers handle the type
+        if config::get_bool("show", true) {
+            let rgb = config::get_color("color", 0xFF_FFFF);
+            hud::text(2.0, 2.0, 0xFF00_0000 | rgb, config::get_bool("shadow", true), &format!("FPS: {}", client().fps));
         }
     }
 }
 
-mc189_settings!(r##"{"category":"hud","icon":"gauge","items":[
+veil_mod! {
+    id: "fps_cfg",
+    name: "FPS Settings",
+    version: "1.0.0",
+    description: "Hub settings table example",
+    authors: ["me"],
+    main: Fps,
+    settings: r##"{"category":"hud","icon":"gauge","items":[
 {"key":"show","name":"Show FPS","type":"check","default":"1"},
 {"key":"color","name":"Text color","type":"color","default":"#ffffff"},
 {"key":"shadow","name":"Text shadow","type":"check","default":"1"}
-]}"##);
-
-mc189_mod!(Fps, id = "fps_cfg", name = "FPS settings", version = "1.0.0",
-           description = "Hub settings table example", authors = ["me"]);
+]}"##,
+}
 ```
 
 JSON fields:
@@ -196,7 +201,7 @@ Each mod row in the "Mods" list has a "Settings" button. Pressing it sends `Even
     }
 ```
 
-This mod uses `abi = 2` (`ui` and `hud::text` are v2). If you just want to draw pretty graphics, use `ui2` inside `ScreenDraw` ([gui.md](gui.md), example `ui_showcase`).
+This mod needs version 2 or higher (`ui` is v2; the `veil_mod!` default is 4). If you just want nicer drawing, use `ui2` inside `ScreenDraw` ([gui.md](gui.md), example `ui_showcase`).
 
 ## Common Pitfalls
 

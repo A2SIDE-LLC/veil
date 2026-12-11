@@ -43,7 +43,19 @@
    - **月蝕 서명된 모드**: 月蝕 운영 서버(비공개)에서 sha256 으로 바로 받는다(서명 확인 → 캐시). 묻지 않음.
    - **서명 없는 모드**: 서버(`gesshoku:modfetch`)에서 받되, 리소스팩처럼 **"이 서버가 모드 N개를 보냅니다 — 받기/거절"** 화면을 띄운다. 거절하면 접속 끊김.
    - wasm 은 샌드박스라 파일·네트워크가 없다. 그래도 남의 코드라서 서명 없는 건 반드시 묻는다.
+   - **같은 id 인데 sha256 이 다른 내 모드** (v5swap, 2026-11-26 — 판 번호가 같아도, 예: 제작자가 번호를 안 올리고 다시 빌드):
+     끊지 않고 **이 접속 동안만 서버 판으로 바꿔 낀다**. 서버 판은 없는 모드와 같은 길(캐시 `<sha>.wasm` → 月蝕 서명(묻지 않음) →
+     받기/거절 화면)로 얻는다. 받기 화면에는 `id: 내 판 X → 서버 판 Y 로 바꿈` (같은 번호면 `(같은 판 번호, 내용 다름)`) 으로 따로 보이고,
+     거절하면 `모드 판이 서버와 다릅니다: id — 같은 판 번호(X)지만 내용이 다릅니다. 서버 판 받기를 거절해 접속을 끊었습니다`
+     (번호가 다르면 `id (서버 Y, 내 것 X)`) 로 끊는다.
+     - 구현: 서버 판을 올리는 `Host::add_session_mod` 가 같은 id 내 판(켜짐·멈춤)을 보면 그 id 를 `swapped` 에 넣고 `apply_gate` —
+       호스트의 `v6_decide` 가 정책 판정 **앞에서** 그 id 를 `서버 판 사용 중 …` 사유로 멈춤 칸(Held)에 둔다(정책·승인 판정 `policy.rs` 는 그대로,
+       서버 판도 기존 session mod 판정·서명 확인을 그대로 거침). 접속이 끝나면(`drop_session_mods` = 나감·끊김·서버 바꿈) 서버 판을 내리고
+       `swapped` 를 비워 `apply_gate` → 내 판 되올림. 모드 폴더의 wasm 은 건드리지 않는다(내 판을 멈출 때 설정 저장은 다른 멈춤과 같음).
+     - 모드 화면: 그 모드 옆에 「서버 판 사용 중」(빨강 아님), 「이 서버에서 멈춘 모드 N개」·접속 알림 카드에는 안 센다.
+     - 서버(isrv)는 바뀌지 않는다: 등록 해시가 다르면 끊는 그대로 — 클라가 서버 판으로 바꿔 끼우면 해시가 같아진다.
 4. 등록표를 받아 다시 매핑 → 맞지 않으면(`mc_common_init` 해시 다름) 끊고 "모드 판이 서버와 다릅니다: xxx" 표시.
+   (같은 sha 인데 등록 해시만 다른 경우 — 바꿔 낄 것이 없으니 그대로 끊는다.)
 5. 끝나면 서버가 청크를 보내기 시작한다(등록표가 먼저 와야 청크의 v5 번호를 그릴 수 있음).
 - **바닐라 클라가 v5 모드 서버에 오면**: 서버 설정 `v5.vanilla_clients = refuse|fallback`. 기본 `refuse`("이 서버는 月蝕 클라가 필요합니다").
   `fallback` 이면 블록마다 등록 때 적은 `fallback`(예: `minecraft:stone`)으로 바꿔 보낸다 — 충돌 모양이 달라질 수 있으니 그 서버의 이동 검사를 넉넉하게.
@@ -60,6 +72,7 @@
 | `sound` | 정품 소리 묶음 이름 또는 모드 소리 |
 | `drops` | 드롭 표(데이터) 또는 서버 훅 |
 | `fallback` | 바닐라 클라용 대체 블록 |
+| `item_display` | (sbwengine) 블록 아이템 display — `{"gui": {"rotation": [30,-135,0], "translation": [0,0,0], "scale": [0.3,0.3,0.3]}, "ground": …, "fixed": …}` (키 thirdperson·firstperson·head·gui·ground·fixed, 준 키만 정품 돌 display 를 덮음) |
 - 클라: 모델(ModelFileV1·bbmodel·glb — v4 와 같은 읽개)과 텍스처를 **아틀라스 추가 레이어**로(v4-render 남은 일을 여기서 끝냄). 청크 메싱에 굽는다.
 - 서버 훅(`mc_srv_block`): `on_place`·`on_break`·`on_use`·`on_neighbor`·`random_tick`·`scheduled_tick`·`on_entity_inside`·레드스톤 세기 입출력.
 - 타일 엔티티: 모드가 NBT 를 정하고 isrv 가 청크와 같이 저장. 클라에 보낼 것만 `gesshoku:te` 로.
@@ -187,6 +200,8 @@ export: `mc_abi`(=5)·`memory`·`mc_alloc`·`mc_common_init` 필수, `mc_client_
 | `collision` | 꽉 찬 칸 | 상자 목록 `[[x0,y0,z0,x1,y1,z1], …]`(모든 상태) 또는 `{"meta": 목록, …}`(빠진 상태는 꽉 찬 칸). 0..1, 16개까지. 빈 목록 = 통과 |
 | `outline` | collision 을 감싼 상자 | 상자 하나(모든 상태) 또는 `{"meta": 상자}` |
 | `hardness`·`resistance` | 1.5·hardness×5 | -1 = 못 부숨 |
+| `push` | normal | (engfix) 피스톤 반응 normal·destroy·block (정품 Material mobility). normal 이면 정규 바이트 그대로 |
+| `fire_spread`·`flammability` | 0·0 | (engfix) 정품 BlockFire setFireInfo 값. 훅 `caught_fire` (ev 10) = 불이 태워 없앰 |
 | `tool`·`harvest_level` | pickaxe·-1 | pickaxe/axe/shovel/sword/shears/none, harvest_level -1..3 (-1 = 맨손도 드롭) |
 | `light`·`opacity`·`translucent` | 0·(꽉 찬 칸이고 투명 아니면 255, 아니면 0)·false | |
 | `sound` | stone | 정품 소리 묶음 이름 (stone/wood/gravel/grass/metal/glass/cloth/sand/snow/ladder/anvil/slime) |
@@ -200,6 +215,7 @@ export: `mc_abi`(=5)·`memory`·`mc_alloc`·`mc_common_init` 필수, `mc_client_
 |---|---|---|---|
 | `mc_reg` | `block_def(II)->I` | 양쪽, `mc_common_init` 안 | JSON 정의로 블록 등록, 순번 (실패 -1) |
 | `mc_block` | `model(IIIIIII)->I` | 클라 `mc_client_init` 안 (서버는 트랩) | (이름, meta 또는 -1, 모델 파일, 텍스처 파일) — 파일은 `mc189_res!` 묶음에서. 1 = 됨 |
+| `mc_block` | `res_put(IIII)->I` | 클라 `mc_client_init` 안 (서버는 트랩) | ---- rtmorig ---- (이름, PNG 바이트) — 이 모드 자원 묶음의 PNG 하나를 이 실행 동안 바꾸거나 더함 (사용자 팩에서 읽은 원본 그림). `model` 보다 먼저. 0 = 됨 (docs/ko/spec/rtm-orig.md) |
 
 ### 계획서와 달라진 점·정한 것
 - **블록 번호는 정품 아이템 id 를 건너뛴다**: 블록 아이템 id = 블록 id 라서 256..=431·2256..=2267 은 안 쓴다. 첫 블록은 **432**(1단계 기대값 256 → 432 로 고침).
@@ -365,9 +381,10 @@ export: `mc_abi`(=5)·`memory`·`mc_alloc`·`mc_common_init` 필수, `mc_client_
 | `stack` | 도구 1, 그 밖 64 | 1..64 (zw.h maxStackSize) |
 | `durability` | 0 | 0..32767 (zw.d setMaxDamage) — 0 이면 안 닳음 |
 | `fuel` | 0 | 화로 연료 틱 (aks.b getItemBurnTime) |
-| `hooks` | `[]` | `use`·`hit_entity`·`use_on_block` |
+| `hooks` | `[]` | `use`·`hit_entity`·`use_on_block`·(eng3) `craft` — 이 아이템이 결과인 조합이 맞을 때, 모드가 결과 손상값(재료 손상값·NBT 로)을 정하거나 결과를 없앤다 (정품 xq/xy onCraftMatrixChanged 결과 칸) |
 | `display` | 이름 그대로 | 1..64 글자 (보이는 이름, 번역 키 없이 그대로) |
 | `lore` | `[]` | 최대 8 줄 × 128 글자, 툴팁 회색 줄 |
+| `subtypes` | false | (eng4) 하위 종류 (zw.k getHasSubtypes): 손상값이 「종류」 — Shift 옮기기(xi.a mergeItemStack)·클라 합치기가 손상값 다르면 안 합침, F3+H 툴팁 `#번호/손상값`, 안 닳음(zw.m isDamageable = 최대 내구 > 0 && !hasSubtypes — 내구 막대·Durability 줄·닳기·모루 수리 없음). 크리에이티브 탭 목록은 탭 정의의 (아이템, 손상값) 그대로 |
 - tool 과 food 는 같이 못 쓴다(정품 아이템 클래스 하나). 정의가 틀리면 그 모드 로드 실패.
 - **도구 동작은 정품 공식 그대로**: 블록마다 「효과 있음」은 같은 종류 정품 나무 도구가 효과를 보는 블록(덤프 dig_table: 나무 도구 값 == 2.0 이면 효과)과 같다 →
   그 블록이면 힘 = speed, 아니면 1.0. 칼은 정품 칼 값(거미줄 15, 식물·덩굴·잎·호박 1.5)을 쓴다. 캐기 가능(canHarvestBlock)은 같은 등급 정품 도구와 같다
@@ -466,6 +483,7 @@ export: `mc_abi`(=5)·`memory`·`mc_alloc`·`mc_common_init` 필수, `mc_client_
 | `living_sound`·`hurt_sound`·`death_sound` | ""·`game.neutral.hurt`·`game.neutral.die` (ps.z·pr.bo·pr.bp) | 정품 소리 이름, "" = 없음 |
 | `talk_interval` | 80 (ps.w) | living 소리 간격 |
 | `fire_immune`·`despawn` | false | pk.ab / ps.C canDespawn |
+| `hanging` | false | (eng3) 걸이 전용 (정품 un EntityHanging): 산 것 아닌 엔티티 — 주먹·화살·폭발·번개·떨어지는 블록·공허에 한 번 맞으면 부서진다(`hurt` 훅이 없으면 엔진이 지우고 drops, 있으면 HURT 사건만 — 모드가 `remove` 로 부수거나 무시). 불·용암·물·낙하·포션·스스로 입는 피해는 안 받음, 화살이 안 꽂히고 불도 안 붙음, `death` 훅 없음. 주먹은 정품 wn.f → un.l(pk) 처럼 피해 0·허기·내구도 없음 |
 | `drops` | `[]` | `{item, count: n 또는 [최소,최대], meta, chance}` 8줄까지 — item 은 `minecraft:이름` 또는 v5 블록·아이템 `모드id:이름`(4단계와 합친 뒤). 떨굴 때 이 세계 번호로 찾고, 없는 이름·모드가 빠진 자리표시 아이템은 건너뜀 |
 | `hooks` | `[]` | `tick`·`hurt`·`death`·`spawn` |
 - 정규 바이트(이름·크기·속성·소리·깃발·훅·드롭)가 등록 해시의 `ents-v5` 칸 — **엔티티가 있는 모드만** 그 칸이 붙는다. 1~3단계 모드 해시는 그대로
@@ -636,9 +654,25 @@ export: `mc_abi`(=5)·`memory`·`mc_alloc`·`mc_common_init` 필수, `mc_client_
 | **4096..=31999** | **v5 아이템** |
 | **32000..=32767** | **v5 엔티티** (알은 383 + 손상값) |
 
-### 1.13 ~ 1.16.5 를 붙일 때 (아직 안 함)
+### 1.13 ~ 1.16.5 를 붙일 때 (1.16.5 는 content1165 에서 함 — 아래 「1.16.5 콘텐츠」)
 1.13 평탄화부터 블록·아이템에 숫자 id·메타가 없다(블록 상태 id·아이템 프로토콜 id 는 판마다 다른 등록 순서). 그때는 세계 번호표(이름→내부 번호)를 그대로 두고,
 그 버전 길이 **접속마다 내부 번호 → 그 판 프로토콜 id 표를 따로 만들어** 보낸다(정품 등록 끝 뒤에 모드 이름을 이어 붙이는 포지 방식). 내부 번호가 정품 숫자 id 와 안 겹치는 것은 1.12.2 까지의 문제이고, 1.13+ 에서는 겹침이 생길 수 없다.
+
+### 1.16.5 지금 상태 (2026-11-26, v1165fix)
+- 접속 절차는 1.16.5 와이어로도 된다: isrv `v1165::wire` 가 S3F `REGISTER`↔pk `minecraft:register`, C17↔sm 의 namespaced 채널(`gesshoku:*`)을 본문 그대로 옮기고,
+  클라 `ver::v1165::proto` 도 받은 `minecraft:register`/`minecraft:brand` 를 1.8 이름으로, 보내는 `REGISTER` 를 `minecraft:register` 로 바꾼다.
+  고치기 전에는 양쪽 다 이 채널을 버려 Hello·REGISTER 답이 안 가고 청크를 잡은 채(`holds_chunks`) 10초 뒤 「이 서버는 月蝕 클라가 필요합니다」로 끊겼다.
+- **콘텐츠 모드(블록·아이템·엔티티·조합법·탭을 등록한 모드)는 1.16.5 에서 아직 못 쓴다**: 와이어에 v5 번호 → 1.16 상태·아이템·엔티티 번호 표가 없어
+  `v1165::tables::state16` 이 모드 블록을 공기(0)로, `item16` 이 모드 아이템을 None 으로 보낸다(서버 속에선 그대로라 부딪힘·캐기가 어긋난다).
+  그래서 싱글 1.16.5 세계는 `v5.content = off`(src/single_rust.rs options)로 열어 isrv 가 콘텐츠 모드와 그것을 requires 하는 모드를 올리지 않고(`Runner::drop_content`),
+  들어갈 때 채팅으로 「1.16.5 세계에서는 콘텐츠 모드 N개(…)가 꺼집니다」를 보인다. 콘텐츠 없는 v5 모드(gesshoku:net 만 쓰는 것 등)는 그대로 켜진다.
+  번호표는 그대로 두므로 그 세계에 저장된 모드 블록은 「없는 블록」 자리표시로 남는다. 전용 1.16.5 서버는 끄지 않고 시작 로그에 경고만 (`v5.content=off` 로 끌 수 있음).
+
+### 1.16.5 콘텐츠 (2026-11-26, content1165 — docs/ko/spec/content1165.md)
+- v1165fix 의 「싱글 1.16.5 콘텐츠 모드 끔+알림」과 전용 서버 경고는 걷어냈다. 1.16.5 와이어는 v5 번호를 **정품 번호 끝 뒤**로 옮긴다
+  (`server/isrv/src/v1165/v5map.rs`, 서버·클라 같은 셈): 블록 상태 17112 + (raw − 4096), 블록 레지스트리 763 + (id − 256), 아이템 976 + (번호 − 256)(알은 엔티티 번호).
+- 1.16.5 세계의 번호 범위: 블록 **1024..3072**(클라 엔진의 1.16 새 블록 256..926 · 서버 확장 3072.. 피함), 아이템 **..29999**(클라 1.16 새 아이템 30000..). 옛 번호는 `Moved` 로 옮기고, `Moved` 는 이제 어느 버전으로 열어도 지킨다.
+- `v5.content = off` 는 관리자 선택으로 남음(자동으로 켜는 곳 없음).
 
 ### 시험
 - 단위: `v5::block` 번호 검사, `v5::table` `번호_고정과_자리표시`(512/513/514)·`힌트와_종류_바뀜`(440 힌트 무시)·`옛_세계_번호_옮기기`(432→512·433→513, Moved 왕복·두 번 안 옮김).

@@ -1,6 +1,6 @@
 # 엔티티와 몹
 
-몹도 서버가 주인이다. 체력·크기·떨굼은 JSON 으로 정의하고, 걷기·쫓기·공격 같은 **AI 는 서버 훅(`ent_hook`)에서 모드가 직접 짠다.** 정품 몹 AI 클래스가 아니라, 길찾기·시선·공격 함수를 조합하는 방식이다. 틀은 `mc189_mod_v5!` ([blocks.md](blocks.md)).
+몹도 서버가 주인이다. 체력·크기·떨굼은 JSON 으로 정의하고, 걷기·쫓기·공격 같은 **AI 는 서버 훅(`ent_hook`)에서 모드가 직접 짠다.** 정품 몹 AI 클래스가 아니라, 길찾기·시선·공격 함수를 조합하는 방식이다. 틀은 블록과 같은 `veil_mod!` ([blocks.md](blocks.md)).
 
 ## 최소 예
 
@@ -9,10 +9,9 @@
 <!-- snip:mob_min -->
 ```rust
 #![no_std]
-
+use mc189_mod_sdk::prelude::*;
 use mc189_mod_sdk::srvblock as sb;
 use mc189_mod_sdk::srvent::{self as se, ev, Hook};
-use mc189_mod_sdk::{mc189_mod_v5, reg};
 
 const WISP: &str = r#"{"name":"wisp","width":0.6,"height":0.9,"health":8,"speed":0.25,"xp":3,"hooks":["tick"],"drops":[{"item":"minecraft:string","chance":0.5}]}"#;
 
@@ -30,16 +29,16 @@ fn hook(h: &Hook) -> i32 {
     0
 }
 
-mc189_mod_v5!(
-    id = "wisp",
-    name = "도깨비불",
-    version = "1.0.0",
-    description = "어슬렁거리는 몹",
-    authors = ["me"],
-    groups = ["base", "content", "server"],
-    common = common,
-    ent_hook = hook,
-);
+veil_mod! {
+    id: "wisp",
+    name: "도깨비불",
+    version: "1.0.0",
+    description: "어슬렁거리는 몹",
+    authors: ["me"],
+    groups: ["base", "content", "server"],
+    common: common,
+    ent_hook: hook,
+}
 ```
 
 `ent_hook` 은 `item_hook` 뒤에 꽂는다. 서버 훅 안에서 `se::spawn("wisp", x, y, z)` (모드 id 없이 이름만) 로 소환할 수 있고, 크리에이티브 창의 모드 탭에는 **소환 알**이 자동으로 생긴다 (끄려면 정의에 `"egg": false`).
@@ -51,21 +50,14 @@ mc189_mod_v5!(
 <!-- snip:mob_decl -->
 ```rust
 #![no_std]
-extern crate alloc;
-
-use mc189_mod_sdk::decl::{Content, Mob};
+use mc189_mod_sdk::prelude::*;
 use mc189_mod_sdk::srvblock as sb;
 use mc189_mod_sdk::srvent::{self as se, ev, Hook};
-use mc189_mod_sdk::{mc189_content, mc189_mod_v5};
 
 const WISP_DEF: &str = r#"{"width":0.6,"height":0.9,"health":8,"speed":0.25,"xp":3,"hooks":["tick"],"drops":[{"item":"minecraft:string","chance":0.5}]}"#;
 const CONTENT: Content = Content::new().mobs(&[Mob::new("wisp", WISP_DEF)]);
-mc189_content!(CONTENT);
-const WISP: u32 = CONTENT.mob("wisp");
 
-fn common() {
-    CONTENT.common();
-}
+const WISP: u32 = CONTENT.mob("wisp");
 
 fn hook(h: &Hook) -> i32 {
     if h.ent == WISP && h.ev == ev::TICK && se::nav_idle(h.eid) && sb::rand(120) == 0 {
@@ -76,11 +68,19 @@ fn hook(h: &Hook) -> i32 {
     0
 }
 
-mc189_mod_v5!(id = "wisp_decl", name = "도깨비불", version = "1.0.0", description = "표로 적은 몹", authors = ["me"],
-    groups = ["base", "content", "server"], common = common, ent_hook = hook);
+veil_mod! {
+    id: "wisp_decl",
+    name: "도깨비불",
+    version: "1.0.0",
+    description: "표로 적은 몹",
+    authors: ["me"],
+    groups: ["base", "content", "server"],
+    ent_hook: hook,
+    content: CONTENT,
+}
 ```
 
-- 모양이 있으면 표에 이어 붙인다: `Mob::new("puff", DEF).model("puff.bbmodel", "puff.png").clips("puff.animation.json", "idle", "walk")`. 크기는 `.scale(1.5)`. 이때는 `client = client` 를 꽂고 `fn client() { CONTENT.client(); }` 를 둔다.
+- 모양이 있으면 표에 이어 붙인다: `Mob::new("puff", DEF).model("puff.bbmodel", "puff.png").clips("puff.animation.json", "idle", "walk")`. 크기는 `.scale(1.5)`. `content:` 칸이 등록과 모양을 둘 다 불러 주니 따로 적을 것은 없다.
 - `CONTENT.mob("wisp")` 가 훅 번호 `h.ent` 다. **블록·아이템·몹을 합친 등록 순번**이라 블록이나 아이템이 같이 있으면 0 이 아니다 ([blocks.md](blocks.md) 의 경고).
 - 정의 JSON 의 `name` 은 표의 이름이 들어가니 적지 않는다.
 
@@ -102,6 +102,7 @@ mc189_mod_v5!(id = "wisp_decl", name = "도깨비불", version = "1.0.0", descri
 | `living_sound`·`hurt_sound`·`death_sound` | "" · `game.neutral.hurt` · `game.neutral.die` | 정품 소리 이름. "" = 없음 |
 | `talk_interval` | 80 | living 소리 간격 |
 | `fire_immune`·`despawn` | false | |
+| `hanging` | false | (eng3) 걸이 전용 — 정품 그림·아이템 액자처럼 산 것이 아님. 주먹·화살·폭발 한 번에 부서진다. `hurt` 훅이 없으면 엔진이 지우고 `drops` 를 떨군다, 있으면 HURT 만 오고 모드가 `se::remove` 로 부수거나 무시한다 (SBW 지뢰·EDD). 불·낙하·포션은 안 받고 화살이 안 꽂힌다 |
 | `drops` | `[]` | `{item, count: n 또는 [최소,최대], meta, chance}` 8줄까지 |
 | `hooks` | `[]` | `tick` · `hurt` · `death` · `spawn` |
 | `egg`·`display` | | 소환 알 색(`[바탕, 점]`)/끄기, 보이는 이름 |
@@ -136,7 +137,7 @@ fn bump(d: &mut [u8; DATA_LEN], at: usize) {
 
 ## 모양
 
-모양은 클라에서 `ent::model_json`(또는 `ent::model`)으로 정한다. Blockbench `.bbmodel`·텍스처 PNG·Bedrock 애니메이션 JSON 을 `mc189_res!` 로 넣고 이름으로 부른다.
+모양은 클라에서 `ent::model_json`(또는 `ent::model`)으로 정한다. Blockbench `.bbmodel`·텍스처 PNG·Bedrock 애니메이션 JSON 을 자원 묶음(`res:` 칸 또는 `mc189_res!`)으로 넣고 이름으로 부른다.
 
 <!-- src:mods-examples/mob_basic/src/lib.rs -->
 ```rust
