@@ -8,7 +8,7 @@
 
 月蝕 Eklise is a Minecraft 1.8.9 client written in Rust, and the [Umbra](https://github.com/A2SIDE-LLC/umbra) server uses the same spec. The sandbox is wasmtime and the SDK is the Rust crate `mc189-mod-sdk`. **The client is separate and private**; the Umbra server-side runner lives in the Umbra repository.
 
-> License not decided yet (all rights currently reserved)
+> License: MIT or Apache-2.0. See [License](#license).
 
 ## Layout
 
@@ -61,4 +61,15 @@ Legend: **Done** · **Partial** · **Not done** · **Unverified** (code and docs
 
 ## License
 
-License not decided yet (all rights currently reserved)
+Licensed under either [MIT](LICENSE-MIT) or [Apache-2.0](LICENSE-APACHE), at your option.
+
+- Mods built with this SDK may use any license, including proprietary ones.
+- The Veil and Eklise names and logos (`assets/`) are all rights reserved by A2SIDE LLC.
+- See [NOTICE.md](NOTICE.md) for details.
+
+---
+
+<p align="center">
+  <sub>Developed by</sub><br>
+  <a href="https://a2side.com"><img src="assets/a2side.png" alt="A2SIDE" width="200"></a>
+</p>

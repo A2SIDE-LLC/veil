@@ -8,7 +8,7 @@
 
 月蝕 Eklise는 러스트로 만든 마인크래프트 1.8.9 클라이언트이고, [Umbra](https://github.com/A2SIDE-LLC/umbra) 서버도 같은 규격을 씁니다. 샌드박스는 wasmtime, SDK는 러스트 크레이트 `mc189-mod-sdk`입니다. **클라이언트는 따로 있고 비공개**이며, Umbra 서버 쪽 실행부는 Umbra 저장소에 있습니다.
 
-> 라이선스 미정(현재 모든 권리 보유)
+> 라이선스: MIT 또는 Apache-2.0. [라이선스](#라이선스)를 보세요.
 
 ## 구성
 
@@ -61,4 +61,15 @@ bash ../../tools/mods-check.sh target/wasm32-unknown-unknown/release/keystrokes.
 
 ## 라이선스
 
-라이선스 미정(현재 모든 권리 보유)
+[MIT](LICENSE-MIT)와 [Apache-2.0](LICENSE-APACHE) 중 골라 쓸 수 있습니다.
+
+- 이 SDK로 만든 모드의 라이선스는 만든 사람이 자유롭게 정할 수 있습니다(비공개도 됩니다).
+- 「Veil」·「Eklise」 이름과 로고(`assets/`)는 A2SIDE LLC가 모든 권리를 가집니다.
+- 자세한 내용은 [NOTICE.md](NOTICE.md)를 보세요.
+
+---
+
+<p align="center">
+  <sub>개발</sub><br>
+  <a href="https://a2side.com"><img src="assets/a2side.png" alt="A2SIDE" width="200"></a>
+</p>

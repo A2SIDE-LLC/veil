@@ -1,4 +1,5 @@
 [package]
+license = "MIT OR Apache-2.0"
 name = "mc189-mod-sdk"
 version = "0.5.2"
 edition = "2021"

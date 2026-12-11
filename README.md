@@ -8,7 +8,7 @@
 
 月蝕 Eklise は Minecraft 1.8.9 の Rust 製クライアントで、[Umbra](https://github.com/A2SIDE-LLC/umbra) サーバーも同じ規格を使います。サンドボックスは wasmtime、SDK は Rust クレート `mc189-mod-sdk` です。**クライアントは別で非公開**で、Umbra サーバー側の実行部は Umbra のリポジトリにあります。
 
-> ライセンス未定（現在、すべての権利を保有）
+> ライセンス：MIT または Apache-2.0。[ライセンス](#ライセンス)を参照。
 
 ## 構成
 
@@ -61,4 +61,15 @@ bash ../../tools/mods-check.sh target/wasm32-unknown-unknown/release/keystrokes.
 
 ## ライセンス
 
-ライセンス未定（現在、すべての権利を保有）
+[MIT](LICENSE-MIT) または [Apache-2.0](LICENSE-APACHE) のどちらかを選べます。
+
+- この SDK で作ったモッドのライセンスは作者が自由に決められます（非公開でも構いません）。
+- 「Veil」「Eklise」の名前とロゴ（`assets/`）はすべての権利を A2SIDE LLC が保有しています。
+- 詳しくは [NOTICE.md](NOTICE.md) を見てください。
+
+---
+
+<p align="center">
+  <sub>開発</sub><br>
+  <a href="https://a2side.com"><img src="assets/a2side.png" alt="A2SIDE" width="200"></a>
+</p>
