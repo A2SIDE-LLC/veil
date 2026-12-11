@@ -1,14 +1,12 @@
-<p align="center"><img src=".github/logo.png" width="120" alt="veil"></p>
-
 <p align="center"><img src="assets/logo.png" alt="Veil" width="256"></p>
 
-**日本語** | [English](README.en.md)
+**日本語** | [English](README.en.md) | [한국어](README.ko.md)
 
 # Veil
 
 **Veil は Eklise クライアントのためのモッド ABI と SDK です。モッドは 1 つの wasm ファイル（`wasm32-unknown-unknown`）で、クライアントとサーバーの両方でサンドボックスの中で動きます。このリポジトリには Rust の SDK、ドキュメント、サンプルモッドが入っています。**
 
-Veil は、月蝕 Eklise（Minecraft 1.8.9 の Rust 製クライアント）と [Umbra](https://github.com/A2SIDE-LLC/umbra) サーバーが使う**モッドの規格（ABI）**です。モッドは `wasm32-unknown-unknown` でビルドした 1 つの wasm ファイルで、ゲームが wasmtime のサンドボックスの中で実行します。このリポジトリには SDK（Rust クレート `mc189-mod-sdk`）・ドキュメント・サンプルモッドが入っています。**クライアントは別で非公開**で、Umbra サーバー側の実行部は Umbra のリポジトリにあります。
+月蝕 Eklise は Minecraft 1.8.9 の Rust 製クライアントで、[Umbra](https://github.com/A2SIDE-LLC/umbra) サーバーも同じ規格を使います。サンドボックスは wasmtime、SDK は Rust クレート `mc189-mod-sdk` です。**クライアントは別で非公開**で、Umbra サーバー側の実行部は Umbra のリポジトリにあります。
 
 > ライセンス未定（現在、すべての権利を保有）
 

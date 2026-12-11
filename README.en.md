@@ -1,14 +1,12 @@
-<p align="center"><img src=".github/logo.png" width="120" alt="veil"></p>
-
 <p align="center"><img src="assets/logo.png" alt="Veil" width="256"></p>
 
-[日本語](README.md) | **English**
+[日本語](README.md) | **English** | [한국어](README.ko.md)
 
 # Veil
 
 **Veil is the mod ABI and SDK for the Eklise client: a mod is one wasm file (`wasm32-unknown-unknown`) that runs sandboxed on both client and server. This repo has the Rust SDK, the docs and example mods.**
 
-Veil is the **mod specification (ABI)** used by 月蝕 Eklise (a Minecraft 1.8.9 client written in Rust) and the [Umbra](https://github.com/A2SIDE-LLC/umbra) server. A mod is a single wasm file built for `wasm32-unknown-unknown`, which the game runs inside a wasmtime sandbox. This repository contains the SDK (Rust crate `mc189-mod-sdk`), the docs, and example mods. **The client is separate and private**; the Umbra server-side runner lives in the Umbra repository.
+月蝕 Eklise is a Minecraft 1.8.9 client written in Rust, and the [Umbra](https://github.com/A2SIDE-LLC/umbra) server uses the same spec. The sandbox is wasmtime and the SDK is the Rust crate `mc189-mod-sdk`. **The client is separate and private**; the Umbra server-side runner lives in the Umbra repository.
 
 > License not decided yet (all rights currently reserved)
 
@@ -55,7 +53,7 @@ Legend: **Done** · **Partial** · **Not done** · **Unverified** (code and docs
 | Stability | Partial | SDK 0.x: a minor version bump may add a new ABI version or break the Rust API. Features around versions 6 and 7, and `net` in `groups` (reserved), may change. Which group `srvdata`, `srvevent`, and `net` belong to in the docs is unverified | docs/en/sdk/abi.md |
 | Known gaps | — | Part of the cape texture loader, camera shake, mods controlling where the player looks; on-screen checks of some cross-mod conventions (`p4`); gameplay-type input cannot be used without approval | docs/state/mods-abi.md |
 
-## Good to Know
+## Good to know
 
 - `docs/en/spec/` holds design documents taken from the development history, so internal work terms such as "lane" and "integ" and references to documents not in this repository remain. `docs/en/sdk/` and the source code are the reference.
 - `mods-sdk/hosttest`: the 6 tests that use the examples in this repository pass (build the examples to wasm first); the 32 tests that need example mods not in this repository are marked `#[ignore]`.
